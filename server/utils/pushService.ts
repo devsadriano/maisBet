@@ -60,6 +60,293 @@ interface CycleSummary {
   events: string[]
 }
 
+interface ComputedParticipantStats {
+  nome: string
+  totalPontos: number
+  totalCravados: number
+  totalAcertos: number
+  roundPontos: number
+  roundCravados: number
+  position: number
+}
+
+async function computeChampionshipRanking(
+  supabase: SupabaseClient<any>,
+  camp: { id: string; scoring_systems?: any },
+  participants: ParticipantInfo[],
+  roundIdForRoundStats?: string
+): Promise<{
+  statsMap: Map<string, ComputedParticipantStats>
+  ordered: Array<[string, ComputedParticipantStats]>
+}> {
+  const regras = (camp.scoring_systems as any)?.regras || { placar_exato: 3 }
+  const exactScore = Number(regras.placar_exato ?? 3)
+  const participantIds = participants.map((p) => p.id)
+
+  const { data: campRounds } = await supabase
+    .from('rodadas')
+    .select('id, multiplicador')
+    .eq('campeonato_id', camp.id)
+
+  const multMap = new Map<string, number>((campRounds || []).map((r: any) => [r.id, Number(r.multiplicador || 1)]))
+  const campRoundIds = Array.from(multMap.keys())
+
+  const [{ data: allBets }, { data: specialBets }] = await Promise.all([
+    campRoundIds.length > 0 && participantIds.length > 0
+      ? supabase
+          .from('palpites')
+          .select('usuario_id, pontos, partidas!inner(status, rodada_id)')
+          .eq('partidas.status', 'finalizado')
+          .in('partidas.rodada_id', campRoundIds)
+          .in('usuario_id', participantIds)
+      : Promise.resolve({ data: [] as any[] }),
+    participantIds.length > 0
+      ? supabase
+          .from('palpites_especiais')
+          .select('usuario_id, pontos')
+          .eq('campeonato_id', camp.id)
+          .in('usuario_id', participantIds)
+      : Promise.resolve({ data: [] as any[] }),
+  ])
+
+  const statsMap = new Map<string, ComputedParticipantStats>()
+  for (const p of participants) {
+    statsMap.set(p.id, {
+      nome: p.nome,
+      totalPontos: 0,
+      totalCravados: 0,
+      totalAcertos: 0,
+      roundPontos: 0,
+      roundCravados: 0,
+      position: 0,
+    })
+  }
+
+  for (const b of allBets || []) {
+    const st = statsMap.get(b.usuario_id)
+    if (!st) continue
+    const rId = (b.partidas as any)?.rodada_id
+    const mult = multMap.get(rId) || 1
+    const pts = Number(b.pontos || 0) * mult
+    st.totalPontos += pts
+    if (b.pontos === exactScore) {
+      st.totalCravados++
+    } else if (b.pontos !== 0) {
+      st.totalAcertos++
+    }
+
+    if (roundIdForRoundStats && rId === roundIdForRoundStats) {
+      st.roundPontos += pts
+      if (b.pontos === exactScore) {
+        st.roundCravados++
+      }
+    }
+  }
+
+  for (const sb of specialBets || []) {
+    const st = statsMap.get(sb.usuario_id)
+    if (st) st.totalPontos += Number(sb.pontos || 0)
+  }
+
+  const ordered = Array.from(statsMap.entries()).sort(([, a], [, b]) => {
+    if (b.totalPontos !== a.totalPontos) return b.totalPontos - a.totalPontos
+    if (b.totalCravados !== a.totalCravados) return b.totalCravados - a.totalCravados
+    if (b.totalAcertos !== a.totalAcertos) return b.totalAcertos - a.totalAcertos
+    return a.nome.localeCompare(b.nome)
+  })
+
+  ordered.forEach(([, st], idx) => {
+    st.position = idx + 1
+  })
+
+  return { statsMap, ordered }
+}
+
+async function processRoundCravadaAlerts(
+  supabase: SupabaseClient<any>,
+  camp: { id: string; formato?: string | null; scoring_systems?: any },
+  campLabel: string,
+  round: { id: string; numero_rodada: number; multiplicador?: number | null },
+  participantIds: string[],
+  flags: Record<string, any>
+): Promise<{ sent: number; dirty: boolean; events: string[] }> {
+  let sent = 0
+  let dirty = false
+  const events: string[] = []
+
+  const { data: finishedMatches } = await supabase
+    .from('partidas')
+    .select('id, time_casa, time_fora, gols_casa, gols_fora, is_mandatory, is_extra')
+    .eq('rodada_id', round.id)
+    .eq('status', 'finalizado')
+
+  if (!finishedMatches || finishedMatches.length === 0) {
+    return { sent, dirty, events }
+  }
+
+  const hasFlags = finishedMatches.some((m: any) => m.is_mandatory || m.is_extra)
+  const relevantFinished =
+    camp.formato === 'copa' || !hasFlags
+      ? finishedMatches
+      : finishedMatches.filter((m: any) => m.is_mandatory || m.is_extra)
+
+  const pendingCravadaMatches = relevantFinished.filter(
+    (m: any) => !flags[`cravada_${m.id}`] && m.gols_casa !== null && m.gols_fora !== null
+  )
+
+  if (pendingCravadaMatches.length === 0) {
+    return { sent, dirty, events }
+  }
+
+  const regras = (camp.scoring_systems as any)?.regras || { placar_exato: 3 }
+  const exactPoints = Number(regras.placar_exato ?? 3)
+  const mult = Number(round.multiplicador || 1)
+  const earnedPoints = Math.round(exactPoints * mult * 10) / 10
+
+  const { data: exactBets } = await supabase
+    .from('palpites')
+    .select('usuario_id, partida_id, gols_casa_bet, gols_fora_bet, pontos')
+    .in('partida_id', pendingCravadaMatches.map((m: any) => m.id))
+    .in('usuario_id', participantIds)
+
+  for (const match of pendingCravadaMatches) {
+    const cravadores = (exactBets || [])
+      .filter(
+        (b: any) =>
+          b.partida_id === match.id &&
+          b.gols_casa_bet === match.gols_casa &&
+          b.gols_fora_bet === match.gols_fora
+      )
+      .map((b: any) => b.usuario_id)
+
+    if (cravadores.length > 0) {
+      const res = await sendPushToUsers(supabase, cravadores, 'results_alerts', {
+        title: '🎯 NA MOSCA! Placar Exato!',
+        message: `Você cravou ${match.time_casa} ${match.gols_casa}x${match.gols_fora} ${match.time_fora} na ${round.numero_rodada}ª Rodada (${campLabel}) e somou +${earnedPoints} pontos!`,
+        url: '/ranking?tab=rodada',
+        tag: `cravada-${match.id}`,
+      })
+      sent += res.sent
+      events.push(`cravada:${match.id}:${res.sent}`)
+    }
+
+    flags[`cravada_${match.id}`] = true
+    dirty = true
+  }
+
+  return { sent, dirty, events }
+}
+
+/**
+ * Envia notificação personalizada de encerramento oficial do campeonato (idempotente).
+ */
+export async function sendChampionshipFinishedNotifications(
+  supabase: SupabaseClient<any>,
+  camp: { id: string; nome: string; apelido_grupo?: string | null; scoring_systems?: any }
+): Promise<{ sent: number; skipped?: boolean }> {
+  const { data: lastRound } = await supabase
+    .from('rodadas')
+    .select('id, notificacoes_enviadas')
+    .eq('campeonato_id', camp.id)
+    .order('numero_rodada', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  const existingFlags: Record<string, any> = { ...((lastRound?.notificacoes_enviadas as Record<string, any>) || {}) }
+  if (existingFlags.championship_finished === true) {
+    return { sent: 0, skipped: true }
+  }
+
+  const participants = await getChampionshipParticipants(supabase, camp.id)
+  if (participants.length === 0) {
+    return { sent: 0 }
+  }
+
+  const participantIds = participants.map((p) => p.id)
+  const { statsMap, ordered } = await computeChampionshipRanking(supabase, camp, participants)
+  const champion = ordered[0]?.[1]
+  const totalParticipants = ordered.length
+
+  if (!champion) {
+    return { sent: 0 }
+  }
+
+  const campLabel = camp.apelido_grupo ? `${camp.nome} (${camp.apelido_grupo})` : camp.nome
+
+  const res = await sendPushToUsers(supabase, participantIds, 'results_alerts', (uid) => {
+    const st = statsMap.get(uid)
+    if (!st) return null
+    const firstName = (st.nome || 'Competidor').split(' ')[0]
+
+    if (st.position === 1) {
+      return {
+        title: `🏆 CAMPEÃO! Você venceu o ${campLabel}!`,
+        message: `Parabéns, ${firstName}! Você terminou em 1º lugar com ${st.totalPontos} pts (${st.totalCravados} cravada${st.totalCravados === 1 ? '' : 's'}) e levantou a taça!`,
+        url: '/',
+        tag: `championship-finished-${camp.id}`,
+      }
+    }
+
+    if (st.position === 2) {
+      return {
+        title: `🥈 VICE-CAMPEÃO no ${campLabel}!`,
+        message: `Mandou bem, ${firstName}! Você fechou em 2º lugar com ${st.totalPontos} pts. O campeão foi ${champion.nome} (${champion.totalPontos} pts).`,
+        url: '/',
+        tag: `championship-finished-${camp.id}`,
+      }
+    }
+
+    if (st.position === 3) {
+      return {
+        title: `🥉 PÓDIO! 3º lugar no ${campLabel}!`,
+        message: `Parabéns, ${firstName}! Você garantiu o 3º lugar com ${st.totalPontos} pts. O campeão foi ${champion.nome} (${champion.totalPontos} pts).`,
+        url: '/',
+        tag: `championship-finished-${camp.id}`,
+      }
+    }
+
+    if (totalParticipants >= 3 && st.position === totalParticipants) {
+      return {
+        title: `🔥 Mestre da Brasa no ${campLabel}!`,
+        message: `Separe o carvão, ${firstName}! Você fechou em ${st.position}º lugar (${st.totalPontos} pts) e foi escalado pra churrasqueira. Campeão: ${champion.nome}.`,
+        url: '/',
+        tag: `championship-finished-${camp.id}`,
+      }
+    }
+
+    if (totalParticipants >= 3 && st.position === totalParticipants - 1) {
+      return {
+        title: `🧯 Auxiliar de Churrasco no ${campLabel}!`,
+        message: `Por pouco, ${firstName}! Você fechou em ${st.position}º lugar (${st.totalPontos} pts) — escalado como auxiliar da brasa. Campeão: ${champion.nome}.`,
+        url: '/',
+        tag: `championship-finished-${camp.id}`,
+      }
+    }
+
+    return {
+      title: `🏁 Fim de Campeonato no ${campLabel}!`,
+      message: `O bolão chegou ao fim! Você terminou em ${st.position}º lugar com ${st.totalPontos} pts. O grande campeão foi ${champion.nome} (${champion.totalPontos} pts)!`,
+      url: '/',
+      tag: `championship-finished-${camp.id}`,
+    }
+  })
+
+  if (lastRound?.id) {
+    await supabase
+      .from('rodadas')
+      .update({
+        notificacoes_enviadas: {
+          ...existingFlags,
+          championship_finished: true,
+          round_finished: true,
+        },
+      })
+      .eq('id', lastRound.id)
+  }
+
+  return { sent: res.sent }
+}
+
 let vapidConfigured = false
 
 function ensureVapidConfigured(): boolean {
@@ -323,8 +610,8 @@ export async function processRoundPushCycles(
 
   let campQuery = supabase
     .from('campeonatos')
-    .select('id, nome, apelido_grupo, formato, fuso_horario, scoring_systems(regras)')
-    .eq('status', 'ativo')
+    .select('id, nome, apelido_grupo, status, formato, fuso_horario, scoring_systems(regras)')
+    .in('status', ['ativo', 'finalizado'])
 
   if (filterCampeonatoId) {
     campQuery = campQuery.eq('id', filterCampeonatoId)
@@ -337,12 +624,48 @@ export async function processRoundPushCycles(
 
   for (const camp of camps) {
     const campLabel = camp.apelido_grupo ? `${camp.nome} (${camp.apelido_grupo})` : camp.nome
-    const timeZone = camp.fuso_horario || 'America/Campo_Grande'
+    const timeZone = camp.fuso_horario || 'America/Sao_Paulo'
     const participants = await getChampionshipParticipants(supabase, camp.id)
     if (participants.length === 0) continue
 
     const participantIds = participants.map((p) => p.id)
     const participantMap = new Map(participants.map((p) => [p.id, p]))
+
+    // Se o campeonato já está finalizado, garante apenas cravadas pendentes da última rodada + notificação final
+    if (camp.status === 'finalizado') {
+      const { data: lastRound } = await supabase
+        .from('rodadas')
+        .select('id, numero_rodada, multiplicador, notificacoes_enviadas')
+        .eq('campeonato_id', camp.id)
+        .order('numero_rodada', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (lastRound) {
+        const flags: Record<string, any> = { ...(lastRound.notificacoes_enviadas || {}) }
+        if (!flags.championship_finished) {
+          const cravadaRes = await processRoundCravadaAlerts(supabase, camp, campLabel, lastRound, participantIds, flags)
+          summary.notificationsSent += cravadaRes.sent
+          summary.events.push(...cravadaRes.events)
+
+          if (cravadaRes.dirty) {
+            await supabase
+              .from('rodadas')
+              .update({ notificacoes_enviadas: flags })
+              .eq('id', lastRound.id)
+            summary.roundsUpdated++
+          }
+
+          const finishRes = await sendChampionshipFinishedNotifications(supabase, camp)
+          if (!finishRes.skipped) {
+            summary.notificationsSent += finishRes.sent
+            summary.events.push(`championship_finished:${campLabel}:${finishRes.sent}`)
+            summary.roundsUpdated++
+          }
+        }
+      }
+      continue
+    }
 
     // Busca rodadas em andamento e as 2 últimas finalizadas (para cravadas/fechamento pendente)
     const [{ data: activeRounds }, { data: finishedRounds }] = await Promise.all([
@@ -549,153 +872,15 @@ export async function processRoundPushCycles(
 
       // 4. Alerta de Cravada para partidas encerradas
       if (['aberta', 'fechada', 'finalizada'].includes(round.status)) {
-        const { data: finishedMatches } = await supabase
-          .from('partidas')
-          .select('id, time_casa, time_fora, gols_casa, gols_fora, is_mandatory, is_extra')
-          .eq('rodada_id', round.id)
-          .eq('status', 'finalizado')
-
-        if (finishedMatches && finishedMatches.length > 0) {
-          const hasFlags = finishedMatches.some((m: any) => m.is_mandatory || m.is_extra)
-          const relevantFinished =
-            camp.formato === 'copa' || !hasFlags
-              ? finishedMatches
-              : finishedMatches.filter((m: any) => m.is_mandatory || m.is_extra)
-
-          const pendingCravadaMatches = relevantFinished.filter(
-            (m: any) => !flags[`cravada_${m.id}`] && m.gols_casa !== null && m.gols_fora !== null
-          )
-
-          if (pendingCravadaMatches.length > 0) {
-            const regras = (camp.scoring_systems as any)?.regras || { placar_exato: 3 }
-            const exactPoints = Number(regras.placar_exato ?? 3)
-            const mult = Number(round.multiplicador || 1)
-            const earnedPoints = Math.round(exactPoints * mult * 10) / 10
-
-            const { data: exactBets } = await supabase
-              .from('palpites')
-              .select('usuario_id, partida_id, gols_casa_bet, gols_fora_bet, pontos')
-              .in('partida_id', pendingCravadaMatches.map((m: any) => m.id))
-              .in('usuario_id', participantIds)
-
-            for (const match of pendingCravadaMatches) {
-              const cravadores = (exactBets || [])
-                .filter(
-                  (b: any) =>
-                    b.partida_id === match.id &&
-                    b.gols_casa_bet === match.gols_casa &&
-                    b.gols_fora_bet === match.gols_fora
-                )
-                .map((b: any) => b.usuario_id)
-
-              if (cravadores.length > 0) {
-                const res = await sendPushToUsers(supabase, cravadores, 'results_alerts', {
-                  title: '🎯 NA MOSCA! Placar Exato!',
-                  message: `Você cravou ${match.time_casa} ${match.gols_casa}x${match.gols_fora} ${match.time_fora} na ${round.numero_rodada}ª Rodada (${campLabel}) e somou +${earnedPoints} pontos!`,
-                  url: '/ranking?tab=rodada',
-                  tag: `cravada-${match.id}`,
-                })
-                summary.notificationsSent += res.sent
-                summary.events.push(`cravada:${match.id}:${res.sent}`)
-              }
-
-              flags[`cravada_${match.id}`] = true
-              dirty = true
-            }
-          }
-        }
+        const cravadaRes = await processRoundCravadaAlerts(supabase, camp, campLabel, round, participantIds, flags)
+        summary.notificationsSent += cravadaRes.sent
+        summary.events.push(...cravadaRes.events)
+        if (cravadaRes.dirty) dirty = true
       }
 
       // 5. Fechamento Personalizado da Rodada (ranking geral + desempenho da rodada)
-      if (round.status === 'finalizada' && !flags.round_finished) {
-        const regras = (camp.scoring_systems as any)?.regras || { placar_exato: 3 }
-        const exactScore = Number(regras.placar_exato ?? 3)
-
-        const { data: campRounds } = await supabase
-          .from('rodadas')
-          .select('id, multiplicador')
-          .eq('campeonato_id', camp.id)
-
-        const multMap = new Map<string, number>((campRounds || []).map((r: any) => [r.id, Number(r.multiplicador || 1)]))
-        const campRoundIds = Array.from(multMap.keys())
-
-        const [{ data: allBets }, { data: specialBets }] = await Promise.all([
-          campRoundIds.length > 0
-            ? supabase
-                .from('palpites')
-                .select('usuario_id, pontos, partidas!inner(status, rodada_id)')
-                .eq('partidas.status', 'finalizado')
-                .in('partidas.rodada_id', campRoundIds)
-                .in('usuario_id', participantIds)
-            : Promise.resolve({ data: [] as any[] }),
-          supabase
-            .from('palpites_especiais')
-            .select('usuario_id, pontos')
-            .eq('campeonato_id', camp.id)
-            .in('usuario_id', participantIds),
-        ])
-
-        const statsMap = new Map<
-          string,
-          {
-            nome: string
-            totalPontos: number
-            totalCravados: number
-            totalAcertos: number
-            roundPontos: number
-            roundCravados: number
-            position: number
-          }
-        >()
-
-        for (const p of participants) {
-          statsMap.set(p.id, {
-            nome: p.nome,
-            totalPontos: 0,
-            totalCravados: 0,
-            totalAcertos: 0,
-            roundPontos: 0,
-            roundCravados: 0,
-            position: 0,
-          })
-        }
-
-        for (const b of allBets || []) {
-          const st = statsMap.get(b.usuario_id)
-          if (!st) continue
-          const rId = (b.partidas as any)?.rodada_id
-          const mult = multMap.get(rId) || 1
-          const pts = Number(b.pontos || 0) * mult
-          st.totalPontos += pts
-          if (b.pontos === exactScore) {
-            st.totalCravados++
-          } else if (b.pontos !== 0) {
-            st.totalAcertos++
-          }
-
-          if (rId === round.id) {
-            st.roundPontos += pts
-            if (b.pontos === exactScore) {
-              st.roundCravados++
-            }
-          }
-        }
-
-        for (const sb of specialBets || []) {
-          const st = statsMap.get(sb.usuario_id)
-          if (st) st.totalPontos += Number(sb.pontos || 0)
-        }
-
-        const ordered = Array.from(statsMap.entries()).sort(([, a], [, b]) => {
-          if (b.totalPontos !== a.totalPontos) return b.totalPontos - a.totalPontos
-          if (b.totalCravados !== a.totalCravados) return b.totalCravados - a.totalCravados
-          if (b.totalAcertos !== a.totalAcertos) return b.totalAcertos - a.totalAcertos
-          return a.nome.localeCompare(b.nome)
-        })
-
-        ordered.forEach(([, st], idx) => {
-          st.position = idx + 1
-        })
+      if (round.status === 'finalizada' && !flags.round_finished && !flags.championship_finished) {
+        const { statsMap } = await computeChampionshipRanking(supabase, camp, participants, round.id)
 
         const res = await sendPushToUsers(supabase, participantIds, 'results_alerts', (uid) => {
           const st = statsMap.get(uid)

@@ -367,7 +367,28 @@ Deno.serve(async (req: Request) => {
                 } else { log(`[${c.api_competition_code}] ERRO: sem organizador rd ${next}.`) }
               } else { log(`[${c.api_competition_code}] API: 0 partidas para rd ${next}.`) }
             } else { log(`[${c.api_competition_code}] ERRO API rd ${next}: HTTP ${res.status}`) }
-          } else { log(`[${c.api_competition_code}] Max rodadas atingido.`) }
+          } else if (maxR[0].numero_rodada >= c.max_rodadas && maxR[0].status === 'finalizada') {
+            if (c.formato === 'copa') {
+              log(`[${c.api_competition_code}] Todas as rodadas da Copa concluídas. Aguardando finalização manual do Admin após apuração dos Palpites Especiais.`)
+            } else {
+              const { data: openEarlierRounds } = await sb.from('rodadas')
+                .select('id, numero_rodada, status')
+                .eq('campeonato_id', c.id)
+                .in('status', ['aguardando_escolha', 'aberta', 'fechada'])
+
+              if (!openEarlierRounds || openEarlierRounds.length === 0) {
+                await sb.from('campeonatos')
+                  .update({ status: 'finalizado', updated_at: new Date().toISOString() })
+                  .eq('id', c.id)
+                log(`[${c.api_competition_code}] 🏆 CAMPEONATO FINALIZADO AUTOMATICAMENTE! Todas as ${c.max_rodadas} rodadas concluídas.`)
+              } else {
+                const pendList = openEarlierRounds.map((r: any) => `R${r.numero_rodada}(${r.status})`).join(', ')
+                log(`[${c.api_competition_code}] Max rodadas atingido, mas há rodadas anteriores pendentes: ${pendList}.`)
+              }
+            }
+          } else {
+            log(`[${c.api_competition_code}] Max rodadas atingido (Rd ${maxR[0].numero_rodada}: ${maxR[0].status}).`)
+          }
         } else if (maxR && maxR.length > 0) {
           log(`[${c.api_competition_code}] Rd ${maxR[0].numero_rodada} status '${maxR[0].status}'. Aguardando.`)
         }

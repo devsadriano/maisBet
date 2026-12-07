@@ -49,8 +49,15 @@
           <div class="flex items-center gap-4">
             <img v-if="campeonatoAtivo.logo_url" :src="campeonatoAtivo.logo_url" class="w-10 h-10 object-contain shrink-0" />
             <div>
-              <h2 class="text-xl font-bebas text-white tracking-widest uppercase">{{ campeonatoAtivo.nome }}</h2>
-              <p class="text-xs text-gray-400 uppercase font-black tracking-wider mt-0.5">Tabela Oficial da Temporada {{ season || 'Carregando...' }}</p>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-xl font-bebas text-white tracking-widest uppercase">{{ campeonatoAtivo.nome }}</h2>
+                <span v-if="isFinalizado" class="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-yellow-500/15 text-yellow-400 border border-yellow-500/30">
+                  🏁 Encerrado
+                </span>
+              </div>
+              <p class="text-xs text-gray-400 uppercase font-black tracking-wider mt-0.5">
+                {{ isFinalizado ? `Classificação Final Oficial · Temporada ${season || 'Concluída'}` : `Tabela Oficial da Temporada ${season || 'Carregando...'}` }}
+              </p>
             </div>
           </div>
           <BaseButton 
@@ -319,7 +326,8 @@ import { useCampeonato } from '~/composables/useCampeonato'
 import { useToast } from '~/composables/useToast'
 
 const supabase = useSupabaseClient()
-const { campeonatoAtivo } = useCampeonato()
+const { campeonatoAtivo, isFinalizadoAtivo } = useCampeonato()
+const isFinalizado = isFinalizadoAtivo
 
 // Standings States
 const groups = useState<any[]>('table-groups', () => [])
@@ -595,30 +603,40 @@ const getTextColor = (idx: number | string) => {
 
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
 
-onMounted(async () => {
-  await fetchEscudos()
-  await fetchStandings()
-  await fetchCurrentRound()
-  await fetchMatches()
+const stopAutoRefresh = () => {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
+}
 
-  if (process.client) {
+const startAutoRefresh = () => {
+  stopAutoRefresh()
+  if (process.client && !isFinalizado.value) {
     autoRefreshTimer = setInterval(async () => {
       await fetchStandings(true)
       await fetchMatches()
     }, 60000)
   }
+}
+
+onMounted(async () => {
+  await fetchEscudos()
+  await fetchStandings()
+  await fetchCurrentRound()
+  await fetchMatches()
+  startAutoRefresh()
 })
 
 onUnmounted(() => {
-  if (autoRefreshTimer) {
-    clearInterval(autoRefreshTimer)
-  }
+  stopAutoRefresh()
 })
 
 watch(() => campeonatoAtivo.value?.id, async () => {
   await fetchStandings()
   await fetchCurrentRound()
   await fetchMatches()
+  startAutoRefresh()
 })
 
 watch(selectedRound, async () => {

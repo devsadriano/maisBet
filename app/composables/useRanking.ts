@@ -113,7 +113,7 @@ export const useRanking = () => {
         })
 
         // Time específico selecionado no campeonato
-        const acessoUser = (acessosData as any[] || []).find(a => a.email === u.email)
+        const acessoUser = (acessosData as any[] || []).find(a => a.email.toLowerCase() === u.email.toLowerCase())
 
         return {
           usuario_id: u.id,

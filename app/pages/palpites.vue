@@ -42,6 +42,111 @@
         <p class="text-brand-400 font-bebas text-2xl tracking-[0.2em] animate-pulse">Sincronizando Jogos...</p>
       </div>
 
+      <!-- Campeonato Finalizado State -->
+      <div v-else-if="isFinalizado" class="space-y-8 animate-fade-in-up">
+        <BaseCard class="text-center border-yellow-500/25">
+          <div class="py-10 space-y-4">
+            <span class="text-6xl block drop-shadow-lg">🏆</span>
+            <span class="inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-yellow-500/15 text-yellow-400 border border-yellow-500/30">
+              🏁 Campeonato Encerrado
+            </span>
+            <h2 class="text-3xl font-bebas text-white tracking-widest uppercase">
+              {{ campeonatoAtivo.nome }}{{ campeonatoAtivo.apelido_grupo ? ` (${campeonatoAtivo.apelido_grupo})` : '' }}
+            </h2>
+            <p class="text-gray-400 text-sm max-w-md mx-auto leading-relaxed">
+              Todas as rodadas deste bolão já foram concluídas! Confira o grande campeão e a classificação definitiva no painel ou no ranking.
+            </p>
+            <div class="flex flex-wrap justify-center gap-3 pt-2">
+              <BaseButton variant="brand" @click="$router.push('/ranking')">Ver Classificação Final</BaseButton>
+              <NuxtLink to="/" class="px-6 py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 font-bold text-xs uppercase tracking-widest transition-all">
+                Voltar ao Painel
+              </NuxtLink>
+            </div>
+          </div>
+        </BaseCard>
+
+        <!-- Palpites Especiais Revelados (Copa Finalizada) -->
+        <div v-if="isCopa" class="space-y-4">
+          <div class="flex items-center gap-3 px-1">
+            <div class="h-px flex-1 bg-white/5"></div>
+            <div class="flex items-center gap-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/25 rounded-full">
+              <span class="text-[10px] font-black uppercase tracking-widest text-yellow-400">🏆 Palpites Especiais Revelados</span>
+            </div>
+            <div class="h-px flex-1 bg-white/5"></div>
+          </div>
+
+          <div v-if="loadingRevealedSpecials" class="py-10 text-center text-xs text-gray-400 uppercase font-bold tracking-widest">
+            Carregando palpites especiais...
+          </div>
+          <div v-else-if="revealedSpecialsByUser.length === 0" class="py-8 text-center text-xs text-gray-500 bg-white/[0.02] border border-white/5 rounded-2xl">
+            Nenhum palpite especial registrado neste campeonato.
+          </div>
+          <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div
+              v-for="item in revealedSpecialsByUser"
+              :key="item.usuario_id"
+              class="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3"
+            >
+              <div class="flex items-center justify-between gap-2 border-b border-white/5 pb-2.5">
+                <span class="text-sm font-bold text-white truncate">{{ item.nome }}</span>
+                <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-yellow-500/15 text-yellow-400 border border-yellow-500/25 shrink-0">
+                  +{{ item.totalPontos }} pts
+                </span>
+              </div>
+              <div class="space-y-1.5 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-gray-500 uppercase text-[10px] font-bold">Campeão:</span>
+                  <span class="text-gray-200 font-semibold truncate">{{ item.campeao || '-' }} <span v-if="item.campeaoPts" class="text-emerald-400">(+{{ item.campeaoPts }})</span></span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-gray-500 uppercase text-[10px] font-bold">Artilheiro:</span>
+                  <span class="text-gray-200 font-semibold truncate">{{ item.artilheiro || '-' }} <span v-if="item.artilheiroPts" class="text-emerald-400">(+{{ item.artilheiroPts }})</span></span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-gray-500 uppercase text-[10px] font-bold">Melhor Grupo:</span>
+                  <span class="text-gray-200 font-semibold truncate">{{ item.melhor_grupo || '-' }} <span v-if="item.melhorGrupoPts" class="text-emerald-400">(+{{ item.melhorGrupoPts }})</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Últimos Palpites (Read-Only) -->
+        <div v-if="lastClosedRound && Object.keys(lastRoundBets).length > 0" class="space-y-4">
+          <div class="flex items-center gap-3 px-1">
+            <div class="h-px flex-1 bg-white/5"></div>
+            <div class="flex items-center gap-2 px-3 py-1.5 bg-white/5 border border-white/10 rounded-full">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+              <span class="text-[10px] font-black uppercase tracking-widest text-gray-400">Seus palpites — Rodada {{ lastClosedRound.numero_rodada }}</span>
+            </div>
+            <div class="h-px flex-1 bg-white/5"></div>
+          </div>
+
+          <div class="opacity-60 bg-white/[0.02] border border-white/5 rounded-3xl overflow-hidden">
+            <div class="divide-y divide-white/5">
+              <div
+                v-for="jogo in [...lastClosedRound.partidas].sort((a: any, b: any) => new Date(a.data_partida).getTime() - new Date(b.data_partida).getTime())"
+                :key="jogo.id"
+                class="pointer-events-none"
+              >
+                <BetMatchCard
+                  :match="jogo"
+                  :model-value="lastRoundBets[jogo.id] || { id: null, gols_casa_bet: 0, gols_fora_bet: 0 }"
+                  @update:model-value="() => {}"
+                  :shield-home="(jogo as any).api_team_home_id != null ? escudosMap[(jogo as any).api_team_home_id] : undefined"
+                  :shield-away="(jogo as any).api_team_away_id != null ? escudosMap[(jogo as any).api_team_away_id] : undefined"
+                  :is-locked="true"
+                />
+              </div>
+            </div>
+          </div>
+
+          <p class="text-center text-[10px] text-gray-500 font-bold uppercase tracking-widest pt-1">
+            👁 Somente visualização — campeonato encerrado
+          </p>
+        </div>
+      </div>
+
       <!-- Empty/Closed State -->
       <div v-else-if="!rodada || (rodada.status !== 'aberta' && rodada.status !== 'aguardando_escolha')" class="space-y-8 animate-fade-in-up">
         <!-- Locked Card -->
@@ -293,10 +398,67 @@ const {
 } = useBets()
 
 const { profile } = useAuth()
-const { campeonatoAtivo, isCopaAtivo } = useCampeonato()
+const supabase = useSupabaseClient<any>()
+const { campeonatoAtivo, isCopaAtivo, isFinalizadoAtivo } = useCampeonato()
 const isCopa = isCopaAtivo
+const isFinalizado = isFinalizadoAtivo
 
 const isOrganizerModalOpen = ref(false)
+const loadingRevealedSpecials = ref(false)
+const revealedSpecials = ref<any[]>([])
+
+const fetchRevealedSpecials = async () => {
+  if (!campeonatoAtivo.value || !isCopa.value || !isFinalizado.value) {
+    revealedSpecials.value = []
+    return
+  }
+  loadingRevealedSpecials.value = true
+  try {
+    const { data } = await supabase
+      .from('palpites_especiais')
+      .select('usuario_id, tipo, valor, pontos, usuarios:usuarios!usuario_id(nome)')
+      .eq('campeonato_id', campeonatoAtivo.value.id)
+    revealedSpecials.value = data || []
+  } catch (e) {
+    console.error('Erro ao buscar palpites especiais revelados:', e)
+  } finally {
+    loadingRevealedSpecials.value = false
+  }
+}
+
+const revealedSpecialsByUser = computed(() => {
+  const map = new Map<string, any>()
+  for (const row of revealedSpecials.value) {
+    const uid = row.usuario_id
+    if (!map.has(uid)) {
+      map.set(uid, {
+        usuario_id: uid,
+        nome: row.usuarios?.nome || 'Competidor',
+        campeao: '',
+        campeaoPts: 0,
+        artilheiro: '',
+        artilheiroPts: 0,
+        melhor_grupo: '',
+        melhorGrupoPts: 0,
+        totalPontos: 0,
+      })
+    }
+    const item = map.get(uid)
+    const pts = Number(row.pontos || 0)
+    item.totalPontos += pts
+    if (row.tipo === 'campeao') {
+      item.campeao = row.valor
+      item.campeaoPts = pts
+    } else if (row.tipo === 'artilheiro') {
+      item.artilheiro = row.valor
+      item.artilheiroPts = pts
+    } else if (row.tipo === 'melhor_grupo') {
+      item.melhor_grupo = row.valor
+      item.melhorGrupoPts = pts
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.totalPontos - a.totalPontos || a.nome.localeCompare(b.nome))
+})
 
 // Carregamento assíncrono não-bloqueante para navegação instantânea
 useLazyAsyncData('init-palpites', async () => {
@@ -309,6 +471,7 @@ useLazyAsyncData('init-palpites', async () => {
       }
     }
     await fetchInitialData()
+    await fetchRevealedSpecials()
     return true
 })
 
@@ -328,8 +491,9 @@ const groupedMatches = computed(() => {
   return { 'Partidas': sortedMatches.value }
 })
 
-watch(campeonatoAtivo, () => {
-    fetchInitialData()
+watch([campeonatoAtivo, isFinalizado], async () => {
+    await fetchInitialData()
+    await fetchRevealedSpecials()
 })
 
 const { success: toastSuccess, error: toastError } = useToast()

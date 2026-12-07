@@ -16,7 +16,7 @@ export interface Campeonato {
   apelido_grupo?: string | null
   api_competition_id?: number
   api_competition_code?: string
-  status: 'rascunho' | 'ativo' | 'inativo' | 'finalizado'
+  status: CampeonatoStatus | 'inativo'
   scoring_system_id?: string
   created_at: string
   updated_at: string

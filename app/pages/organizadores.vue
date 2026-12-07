@@ -111,6 +111,18 @@
           </p>
         </div>
 
+        <!-- Banner de Campeonato Encerrado (Rodízio Concluído) -->
+        <div
+          v-if="isQueueEnded"
+          class="p-5 rounded-2xl bg-yellow-500/10 border border-yellow-500/25 flex items-center gap-3 text-xs sm:text-sm text-yellow-200 animate-fade-in-up"
+        >
+          <span class="text-2xl shrink-0">🏁</span>
+          <div>
+            <span class="font-black uppercase tracking-wider text-yellow-400 block text-[10px] mb-0.5">Rodízio Concluído</span>
+            <span>Todas as rodadas deste campeonato já foram encerradas. Abaixo você pode consultar todo o histórico auditável dos organizadores.</span>
+          </div>
+        </div>
+
         <!-- Banner de Posição do Usuário ("VOCÊ NA FILA") -->
         <div 
           v-if="minhaPosicao" 
@@ -622,7 +634,7 @@ const loadCampeonatos = async () => {
   if (!isAdmin.value) return
   const { data } = await supabase
     .from('campeonatos')
-    .select('id, nome, logo_url, apelido_grupo, status')
+    .select('id, nome, logo_url, apelido_grupo, status, max_rodadas')
     .order('created_at', { ascending: false })
   allCampeonatos.value = data || []
 
@@ -685,8 +697,22 @@ const filteredReport = computed(() => {
   return list.reverse()
 })
 
+// Detecta se o rodízio terminou (campeonato finalizado ou última rodada oficial finalizada)
+const isQueueEnded = computed(() => {
+  if (campeonatoSelecionado.value?.status === 'finalizado') return true
+  if (!auditReport.value.length) return false
+  const maxRodadas = campeonatoSelecionado.value?.max_rodadas
+  const lastRound = auditReport.value[auditReport.value.length - 1]
+  if (maxRodadas && lastRound?.numero_rodada >= maxRodadas && lastRound?.status === 'finalizada') {
+    return true
+  }
+  return false
+})
+
 // FULL list of upcoming organizers for all future rounds (WITHOUT .slice(0, 4) restriction)
 const proximosOrganizadores = computed(() => {
+  if (isQueueEnded.value) return []
+
   const activeRound = auditReport.value.find((r: any) => r.status === 'aguardando_escolha' || r.status === 'aberta') 
     || auditReport.value[auditReport.value.length - 1]
 

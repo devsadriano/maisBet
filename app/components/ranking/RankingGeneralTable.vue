@@ -15,6 +15,7 @@ interface Entry {
 defineProps<{
   entries: Entry[]
   currentUserId?: string
+  isFinalized?: boolean
 }>()
 </script>
 
@@ -52,6 +53,9 @@ defineProps<{
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1 sm:gap-2">
                   <span class="font-bold text-sm sm:text-base text-gray-800 dark:text-gray-200 truncate max-w-[130px] sm:max-w-none">{{ entry.nome }}</span>
+                  <span v-if="isFinalized && entry.position === 1" class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
+                    🏆 Campeão
+                  </span>
                   <BaseBadge v-if="currentUserId === entry.usuario_id" variant="brand" class="text-[8px] sm:text-[10px]">Você</BaseBadge>
                 </div>
                 <span class="text-[9px] sm:text-[11px] text-gray-500 dark:text-gray-400 font-bold uppercase tracking-widest block truncate max-w-[130px] sm:max-w-none">{{ entry.time_nome || 'Sem Time' }}</span>

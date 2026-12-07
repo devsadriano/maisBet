@@ -46,6 +46,9 @@ export const useCampeonato = () => {
     return false
   })
 
+  // Helper centralizado para detectar se o campeonato ativo está finalizado
+  const isFinalizadoAtivo = computed(() => campeonatoAtivo.value?.status === 'finalizado')
+
   // Fuso horário do campeonato ativo (default para America/Sao_Paulo)
   const fusoHorarioAtivo = computed(() => {
     return campeonatoAtivo.value?.fuso_horario || 'America/Sao_Paulo'
@@ -67,17 +70,17 @@ export const useCampeonato = () => {
       let query;
 
       if (isAdmin.value) {
-          // Administradores enxergam todos os bolões ativos normalmente
+          // Administradores enxergam bolões ativos e finalizados
           query = supabase
              .from('campeonatos')
              .select(`
                *,
                scoring_system:scoring_systems(*)
              `)
-             .eq('status', 'ativo')
+             .in('status', ['ativo', 'finalizado'])
              .order('created_at', { ascending: false })
       } else {
-          // Jogadores veem TODOS os bolões ativos, mas com metadados de acesso
+          // Jogadores veem bolões ativos + bolões finalizados em que participaram
           const userEmail = user.value?.email || '';
           
           if (!userEmail) {
@@ -97,14 +100,14 @@ export const useCampeonato = () => {
           
           acessosDoJogador = acessos;
           
-          // 2. Busca TODOS os campeonatos ativos (não apenas os com acesso)
+          // 2. Busca campeonatos ativos e finalizados
           query = supabase
             .from('campeonatos')
             .select(`
               *,
               scoring_system:scoring_systems(*)
             `)
-            .eq('status', 'ativo')
+            .in('status', ['ativo', 'finalizado'])
             .order('created_at', { ascending: false });
       }
 
@@ -113,16 +116,25 @@ export const useCampeonato = () => {
       if (error) throw error
 
       if (data) {
-        // Para jogadores, embutir o acesso de cada campeonato (null se sem acesso)
+        let mappedCamps: any[] = []
+        // Para jogadores, embutir o acesso de cada campeonato e filtrar finalizados sem acesso
         if (!isAdmin.value) {
-           campeonatos.value = data.map(camp => {
+           mappedCamps = data.map(camp => {
               // @ts-ignore
               const acc = acessosDoJogador?.find(a => a.campeonato_id === camp.id) || null;
               return { ...camp, user_acesso: acc }
-           }) as any[];
+           }).filter(camp => camp.status === 'ativo' || Boolean(camp.user_acesso));
         } else {
-           campeonatos.value = data as any[];
+           mappedCamps = data as any[];
         }
+
+        // Ordenar mantendo 'ativo' antes de 'finalizado' (preservando created_at DESC dentro de cada grupo)
+        campeonatos.value = mappedCamps.sort((a, b) => {
+          const aScore = a.status === 'ativo' ? 0 : 1
+          const bScore = b.status === 'ativo' ? 0 : 1
+          if (aScore !== bScore) return aScore - bScore
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        }) as any[];
         
         let savedId: string | null = null
         if (process.client) {
@@ -138,20 +150,21 @@ export const useCampeonato = () => {
           // com todos os bolões exibindo "SEM ACESSO" antes da re-hidratação do cliente.
           if (!target) {
             if (isAdmin.value) {
-              target = campeonatos.value[0]
+              target = campeonatos.value.find(c => c.status === 'ativo') || campeonatos.value[0]
             } else {
               // @ts-ignore
-              target = campeonatos.value.find(c => c.user_acesso) || campeonatos.value[0]
+              target = campeonatos.value.find(c => c.status === 'ativo' && c.user_acesso)
+                // @ts-ignore
+                || campeonatos.value.find(c => c.status === 'finalizado' && c.user_acesso)
+                || campeonatos.value.find(c => c.status === 'ativo')
+                || campeonatos.value[0]
             }
           }
 
           if (target) {
             campeonatoAtivo.value = target
             // @ts-ignore
-            if (target.user_acesso) {
-               // @ts-ignore
-               currentAcesso.value = target.user_acesso
-            }
+            currentAcesso.value = target.user_acesso || null
             if (process.client) {
                localStorage.setItem('bolao_ativo_id', target.id)
             }
@@ -185,10 +198,7 @@ export const useCampeonato = () => {
     if (target) {
       campeonatoAtivo.value = target
       // @ts-ignore
-      if (target.user_acesso) {
-         // @ts-ignore
-         currentAcesso.value = target.user_acesso;
-      }
+      currentAcesso.value = target.user_acesso || null
       if (process.client) {
          localStorage.setItem('bolao_ativo_id', id)
       }
@@ -217,23 +227,24 @@ export const useCampeonato = () => {
         const savedId = localStorage.getItem('bolao_ativo_id')
         let target = savedId ? newCamps.find(c => c.id === savedId) : null
         
-        // Se não encontrou pelo ID salvo, tenta selecionar o primeiro com acesso ativo (para jogadores) ou o primeiro da lista (para admin)
+        // Se não encontrou pelo ID salvo, prioriza ativo com acesso > finalizado com acesso > ativo > primeiro da lista
         if (!target) {
           if (isAdmin.value) {
-            target = newCamps[0]
+            target = newCamps.find(c => c.status === 'ativo') || newCamps[0]
           } else {
             // @ts-ignore
-            target = newCamps.find(c => c.user_acesso) || newCamps[0]
+            target = newCamps.find(c => c.status === 'ativo' && c.user_acesso)
+              // @ts-ignore
+              || newCamps.find(c => c.status === 'finalizado' && c.user_acesso)
+              || newCamps.find(c => c.status === 'ativo')
+              || newCamps[0]
           }
         }
         
         if (target) {
           campeonatoAtivo.value = target
           // @ts-ignore
-          if (target.user_acesso) {
-            // @ts-ignore
-            currentAcesso.value = target.user_acesso
-          }
+          currentAcesso.value = target.user_acesso || null
           localStorage.setItem('bolao_ativo_id', target.id)
         }
       }
@@ -246,6 +257,7 @@ export const useCampeonato = () => {
     currentAcesso,
     scoringSystem,
     isCopaAtivo,
+    isFinalizadoAtivo,
     fusoHorarioAtivo,
     loading,
     fetchCampeonatos,

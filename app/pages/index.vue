@@ -40,7 +40,19 @@
                 <h1 class="text-4xl sm:text-5xl md:text-6xl font-bebas tracking-wide text-gray-900 dark:text-white mb-2">
                   E AÍ, <span class="text-brand-600 dark:text-brand-400">{{ profile.nome.split(' ')[0] }}</span>!
                 </h1>
-                <div class="flex items-center gap-2">
+                <div v-if="isFinalizado" class="flex items-center gap-2">
+                  <div
+                    class="h-2 w-2 rounded-full"
+                    :class="isUserChampion ? 'bg-yellow-400 shadow-[0_0_8px_rgba(250,204,21,0.7)]' : 'bg-amber-400'"
+                  ></div>
+                  <p
+                    class="text-xs sm:text-sm font-black uppercase tracking-[0.2em]"
+                    :class="isUserChampion ? 'text-yellow-400' : 'text-amber-400'"
+                  >
+                    {{ isUserChampion ? 'Status: 🏆 Campeão do Bolão' : 'Status: Temporada Encerrada' }}
+                  </p>
+                </div>
+                <div v-else class="flex items-center gap-2">
                   <div class="h-2 w-2 rounded-full animate-pulse bg-emerald-500"></div>
                   <p class="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-emerald-400">
                     Status: Competidor Ativo
@@ -54,7 +66,7 @@
               <span class="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-white/40 shrink-0">Visualizar Bolão:</span>
               <BaseSelect
                 v-model="selectedCampId"
-                :options="activeUserCamps.map(c => ({ value: c.id, label: c.nome + (c.apelido_grupo ? ` (${c.apelido_grupo})` : '') }))"
+                :options="activeUserCamps.map(c => ({ value: c.id, label: c.nome + (c.apelido_grupo ? ` (${c.apelido_grupo})` : '') + (c.status === 'finalizado' ? ' 🏁 Encerrado' : '') }))"
                 @change="selecionarCampeonato"
                 variant="brand"
               />
@@ -128,7 +140,7 @@
               </span>
             </NuxtLink>
 
-            <!-- Progresso e Alerta Regressivo -->
+            <!-- Progresso e Alerta Regressivo / Resultado Final -->
             <div class="flex flex-col gap-4 sm:gap-6 bg-white/[0.02] border border-white/5 p-4 sm:p-6 rounded-2xl">
               <!-- Barra de Progresso -->
               <div class="w-full space-y-3">
@@ -144,13 +156,25 @@
                     </div>
                   </div>
 
-                  <div v-if="rodada && campeonatoAtivo.max_rodadas" class="shrink-0 flex items-center self-start sm:self-center">
+                  <div v-if="isFinalizado" class="shrink-0 flex items-center self-start sm:self-center">
+                    <span class="px-3 py-1.5 rounded-xl bg-yellow-500/15 border border-yellow-500/30 text-yellow-400 font-extrabold text-[10px] sm:text-xs tracking-wider">
+                      🏁 Encerrado · {{ campeonatoAtivo.max_rodadas || 38 }}/{{ campeonatoAtivo.max_rodadas || 38 }} Rodadas
+                    </span>
+                  </div>
+                  <div v-else-if="rodada && campeonatoAtivo.max_rodadas" class="shrink-0 flex items-center self-start sm:self-center">
                     <span class="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-brand-400 font-extrabold text-[10px] sm:text-xs tracking-wider">
                       Rodada {{ rodada.numero_rodada }} de {{ campeonatoAtivo.max_rodadas }}
                     </span>
                   </div>
                 </div>
-                <div v-if="rodada && campeonatoAtivo.max_rodadas" class="w-full bg-white/5 rounded-full h-2.5 overflow-hidden border border-white/5">
+
+                <div v-if="isFinalizado" class="w-full bg-white/5 rounded-full h-2.5 overflow-hidden border border-white/5">
+                  <div
+                    class="bg-gradient-to-r from-yellow-500 via-amber-400 to-emerald-400 h-full rounded-full transition-all duration-500 shadow-[0_0_10px_rgba(250,204,21,0.4)]"
+                    style="width: 100%"
+                  />
+                </div>
+                <div v-else-if="rodada && campeonatoAtivo.max_rodadas" class="w-full bg-white/5 rounded-full h-2.5 overflow-hidden border border-white/5">
                   <div 
                     class="bg-gradient-to-r from-brand-500 to-emerald-400 h-full rounded-full transition-all duration-500 shadow-[0_0_8px_var(--brand-glow)]"
                     :style="{ width: `${(rodada.numero_rodada / campeonatoAtivo.max_rodadas) * 100}%` }"
@@ -159,8 +183,215 @@
                 <div v-else class="text-xs text-gray-500 font-bold uppercase tracking-wide">Cronograma em processamento</div>
               </div>
 
-              <!-- Contador de Urgência (Countdown) -->
+              <!-- Card de Resultado Final Oficial (Quando Campeonato Finalizado) -->
+              <template v-if="isFinalizado">
+                <div v-if="loadingRanking" class="w-full flex items-center justify-center gap-3 rounded-2xl sm:rounded-3xl py-6 px-6 bg-yellow-500/10 border-2 border-yellow-500/30">
+                  <div class="w-5 h-5 border-2 border-yellow-400/30 border-t-yellow-400 rounded-full animate-spin shrink-0"></div>
+                  <span class="text-sm sm:text-lg font-black uppercase tracking-wider text-yellow-400">
+                    Apurando Classificação Final...
+                  </span>
+                </div>
+
+                <!-- Visão Admin: Campeão Oficial -->
+                <div
+                  v-else-if="isAdmin"
+                  class="w-full rounded-2xl sm:rounded-3xl p-5 sm:p-7 bg-gradient-to-br from-yellow-500/15 via-amber-500/10 to-emerald-500/10 border-2 border-yellow-500/35 shadow-[0_0_30px_rgba(250,204,21,0.15)] flex flex-col sm:flex-row items-center justify-between gap-4"
+                >
+                  <div class="flex items-center gap-4 text-center sm:text-left flex-col sm:flex-row">
+                    <span class="text-4xl sm:text-5xl drop-shadow">🏁</span>
+                    <div>
+                      <span class="text-[10px] font-black uppercase tracking-[0.2em] text-yellow-400 block mb-1">Campeonato Encerrado Oficialmente</span>
+                      <h3 class="text-2xl sm:text-3xl font-bebas tracking-wider text-white">
+                        <template v-if="championEntry">
+                          Campeão: <span class="text-yellow-400">{{ championEntry.nome }}</span> ({{ championEntry.total_pontos }} pts)
+                        </template>
+                        <template v-else>
+                          Temporada Finalizada
+                        </template>
+                      </h3>
+                      <p class="text-xs text-gray-300 mt-1">
+                        {{ totalParticipants }} participante(s) classificado(s) no ranking definitivo.
+                      </p>
+                    </div>
+                  </div>
+                  <NuxtLink
+                    to="/admin/relatorio"
+                    class="px-5 py-3 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-black font-black text-xs uppercase tracking-widest transition-all shadow-lg shrink-0"
+                  >
+                    Exportar Relatório Final →
+                  </NuxtLink>
+                </div>
+
+                <!-- Visão Jogador: Campeão (1º Lugar) -->
+                <div
+                  v-else-if="isUserChampion && userRankingEntry"
+                  class="w-full rounded-2xl sm:rounded-3xl p-5 sm:p-7 bg-gradient-to-br from-yellow-500/20 via-amber-500/10 to-emerald-500/15 border-2 border-yellow-400/50 shadow-[0_0_35px_rgba(250,204,21,0.2)] flex flex-col md:flex-row items-center justify-between gap-5"
+                >
+                  <div class="flex items-center gap-4 flex-col sm:flex-row text-center sm:text-left">
+                    <div class="w-16 h-16 rounded-2xl bg-yellow-400/20 border border-yellow-400/40 flex items-center justify-center text-4xl shrink-0 shadow-inner">
+                      🏆
+                    </div>
+                    <div>
+                      <span class="text-[10px] font-black uppercase tracking-[0.25em] text-yellow-300 block mb-1">
+                        Resultado Final Oficial · {{ campeonatoAtivo.nome }}{{ campeonatoAtivo.apelido_grupo ? ` (${campeonatoAtivo.apelido_grupo})` : '' }}
+                      </span>
+                      <h3 class="text-3xl sm:text-4xl font-bebas tracking-wider text-yellow-300 leading-none">
+                        VOCÊ É O GRANDE CAMPEÃO!
+                      </h3>
+                      <p class="text-xs sm:text-sm text-gray-200 mt-1.5">
+                        1º lugar entre <strong>{{ totalParticipants }}</strong> competidores com
+                        <strong class="text-yellow-300">{{ userRankingEntry.total_pontos }} pts</strong>,
+                        <strong>{{ userRankingEntry.total_cravados }}</strong> cravada(s) e
+                        <strong>{{ userAproveitamento }}%</strong> de aproveitamento!
+                      </p>
+                    </div>
+                  </div>
+                  <NuxtLink
+                    to="/ranking"
+                    class="px-5 py-3 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-black font-black text-xs uppercase tracking-widest transition-all shadow-lg shrink-0"
+                  >
+                    Ver Pódio Oficial →
+                  </NuxtLink>
+                </div>
+
+                <!-- Visão Jogador: Pódio (2º ou 3º Lugar) -->
+                <div
+                  v-else-if="isUserPodium && userRankingEntry"
+                  class="w-full rounded-2xl sm:rounded-3xl p-5 sm:p-7 border-2 flex flex-col md:flex-row items-center justify-between gap-5"
+                  :class="userRankingEntry.position === 2
+                    ? 'bg-gradient-to-br from-slate-300/15 via-slate-400/5 to-transparent border-slate-300/40 shadow-[0_0_25px_rgba(203,213,225,0.12)]'
+                    : 'bg-gradient-to-br from-orange-500/15 via-amber-600/5 to-transparent border-orange-500/40 shadow-[0_0_25px_rgba(249,115,22,0.12)]'"
+                >
+                  <div class="flex items-center gap-4 flex-col sm:flex-row text-center sm:text-left">
+                    <div
+                      class="w-16 h-16 rounded-2xl border flex items-center justify-center text-4xl shrink-0"
+                      :class="userRankingEntry.position === 2 ? 'bg-slate-300/15 border-slate-300/30' : 'bg-orange-500/15 border-orange-500/30'"
+                    >
+                      {{ userRankingEntry.position === 2 ? '🥈' : '🥉' }}
+                    </div>
+                    <div>
+                      <span
+                        class="text-[10px] font-black uppercase tracking-[0.25em] block mb-1"
+                        :class="userRankingEntry.position === 2 ? 'text-slate-300' : 'text-orange-400'"
+                      >
+                        Pódio Oficial · {{ campeonatoAtivo.nome }}{{ campeonatoAtivo.apelido_grupo ? ` (${campeonatoAtivo.apelido_grupo})` : '' }}
+                      </span>
+                      <h3 class="text-2xl sm:text-3xl font-bebas tracking-wider text-white leading-none">
+                        {{ userRankingEntry.position === 2 ? 'VICE-CAMPEÃO NO PÓDIO!' : '3º LUGAR NO PÓDIO!' }}
+                      </h3>
+                      <p class="text-xs sm:text-sm text-gray-300 mt-1.5">
+                        Você fechou em <strong>{{ userRankingEntry.position }}º de {{ totalParticipants }}</strong> com
+                        <strong class="text-white">{{ userRankingEntry.total_pontos }} pts</strong>.
+                        <span v-if="championEntry" class="text-yellow-400 font-semibold">
+                          🏆 Campeão: {{ championEntry.nome }} ({{ championEntry.total_pontos }} pts · +{{ userPointsGapToChampion }} pts).
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <NuxtLink
+                    to="/ranking"
+                    class="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-black text-xs uppercase tracking-widest transition-all shrink-0"
+                  >
+                    Ver Pódio →
+                  </NuxtLink>
+                </div>
+
+                <!-- Visão Jogador: Mestre da Brasa / Auxiliar (Último / Penúltimo) -->
+                <div
+                  v-else-if="(isUserMestreBrasa || isUserAuxiliarBrasa) && userRankingEntry"
+                  class="w-full rounded-2xl sm:rounded-3xl p-5 sm:p-7 bg-gradient-to-br from-red-500/15 via-orange-500/10 to-transparent border-2 border-red-500/35 shadow-[0_0_25px_rgba(239,68,68,0.12)] flex flex-col md:flex-row items-center justify-between gap-5"
+                >
+                  <div class="flex items-center gap-4 flex-col sm:flex-row text-center sm:text-left">
+                    <div class="w-16 h-16 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-4xl shrink-0">
+                      {{ isUserMestreBrasa ? '🔥' : '🧯' }}
+                    </div>
+                    <div>
+                      <span class="text-[10px] font-black uppercase tracking-[0.25em] text-red-400 block mb-1">
+                        Resultado Final · {{ campeonatoAtivo.nome }}{{ campeonatoAtivo.apelido_grupo ? ` (${campeonatoAtivo.apelido_grupo})` : '' }}
+                      </span>
+                      <h3 class="text-2xl sm:text-3xl font-bebas tracking-wider text-red-300 leading-none">
+                        {{ isUserMestreBrasa ? 'ESCALADO: MESTRE DA BRASA!' : 'ESCALADO: AUXILIAR DE CHURRASCO!' }}
+                      </h3>
+                      <p class="text-xs sm:text-sm text-gray-300 mt-1.5">
+                        Você terminou em <strong>{{ userRankingEntry.position }}º de {{ totalParticipants }}</strong> com
+                        <strong>{{ userRankingEntry.total_pontos }} pts</strong>. Separe o carvão!
+                        <span v-if="championEntry" class="text-yellow-400 font-semibold">
+                          🏆 Campeão: {{ championEntry.nome }} ({{ championEntry.total_pontos }} pts).
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <NuxtLink
+                    to="/ranking"
+                    class="px-5 py-3 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-300 font-black text-xs uppercase tracking-widest transition-all shrink-0"
+                  >
+                    Ver Ranking Final →
+                  </NuxtLink>
+                </div>
+
+                <!-- Visão Jogador: Demais Posições -->
+                <div
+                  v-else-if="userRankingEntry"
+                  class="w-full rounded-2xl sm:rounded-3xl p-5 sm:p-7 bg-gradient-to-br from-brand-500/15 via-emerald-500/5 to-transparent border-2 border-brand-500/30 shadow-[0_0_25px_rgba(14,165,233,0.12)] flex flex-col md:flex-row items-center justify-between gap-5"
+                >
+                  <div class="flex items-center gap-4 flex-col sm:flex-row text-center sm:text-left">
+                    <div class="w-16 h-16 rounded-2xl bg-brand-500/15 border border-brand-500/30 flex items-center justify-center text-4xl shrink-0">
+                      🏁
+                    </div>
+                    <div>
+                      <span class="text-[10px] font-black uppercase tracking-[0.25em] text-brand-400 block mb-1">
+                        Resultado Final · {{ campeonatoAtivo.nome }}{{ campeonatoAtivo.apelido_grupo ? ` (${campeonatoAtivo.apelido_grupo})` : '' }}
+                      </span>
+                      <h3 class="text-2xl sm:text-3xl font-bebas tracking-wider text-white leading-none">
+                        VOCÊ TERMINOU EM {{ userRankingEntry.position }}º LUGAR!
+                      </h3>
+                      <p class="text-xs sm:text-sm text-gray-300 mt-1.5">
+                        Classificação definitiva entre <strong>{{ totalParticipants }}</strong> participantes:
+                        <strong class="text-white">{{ userRankingEntry.total_pontos }} pts</strong> e
+                        <strong>{{ userRankingEntry.total_cravados }}</strong> cravada(s).
+                        <span v-if="championEntry" class="text-yellow-400 font-semibold">
+                          🏆 Campeão: {{ championEntry.nome }} ({{ championEntry.total_pontos }} pts).
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <NuxtLink
+                    to="/ranking"
+                    class="px-5 py-3 rounded-xl bg-brand-500/20 hover:bg-brand-500/30 border border-brand-500/30 text-brand-300 font-black text-xs uppercase tracking-widest transition-all shrink-0"
+                  >
+                    Ver Ranking Final →
+                  </NuxtLink>
+                </div>
+
+                <!-- Fallback sem ranking apurado -->
+                <div
+                  v-else
+                  class="w-full flex items-center justify-center gap-3 rounded-2xl sm:rounded-3xl py-6 px-6 bg-amber-500/10 border-2 border-amber-500/30"
+                >
+                  <span class="text-2xl">🏁</span>
+                  <span class="text-base sm:text-2xl font-black uppercase tracking-wider text-amber-400">
+                    Campeonato Encerrado
+                  </span>
+                </div>
+
+                <!-- Faixa discreta de Premiação -->
+                <div
+                  v-if="campeonatoAtivo.detalhes_premiacao"
+                  class="px-4 py-3 rounded-xl bg-amber-500/5 border border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <span class="text-amber-300 font-medium">
+                    <strong class="uppercase tracking-wider text-[10px] mr-1.5">🎁 Premiação:</strong>
+                    {{ campeonatoAtivo.detalhes_premiacao }}
+                  </span>
+                  <NuxtLink to="/regras" class="text-[10px] font-black uppercase tracking-widest text-amber-400 hover:underline shrink-0">
+                    Ver Regulamento →
+                  </NuxtLink>
+                </div>
+              </template>
+
+              <!-- Contador de Urgência (Countdown - Campeonato Ativo) -->
               <div 
+                v-else
                 class="w-full flex items-center justify-center gap-2 sm:gap-4 rounded-2xl sm:rounded-3xl py-3.5 sm:py-6 md:py-7 px-3 sm:px-8 shadow-2xl transition-all max-w-full overflow-hidden"
                 :class="(!rodada || locked) 
                   ? 'bg-red-500/10 border-2 border-red-500/30 hover:bg-red-500/15 shadow-[0_0_30px_rgba(239,68,68,0.15)]' 
@@ -215,22 +446,126 @@
       <!-- Dashboard Central Grid: Palpites Rápidos + Ranking Geral -->
       <div v-if="campeonatoAtivo" :class="isAdmin ? 'grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch' : 'grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch'">
         
-        <!-- Coluna Esquerda: Palpites Rápidos (8/12) - APENAS PARA JOGADORES -->
+        <!-- Coluna Esquerda: Retrospectiva Final OU Palpites Rápidos (8/12) - APENAS PARA JOGADORES -->
         <div v-if="!isAdmin" class="lg:col-span-8 flex flex-col">
           <div class="bg-white/5 border border-white/10 rounded-[2.5rem] overflow-hidden shadow-2xl flex flex-col flex-1">
             <!-- Header do Widget -->
             <div class="bg-white/5 py-4 sm:py-5 px-4 sm:px-8 border-b border-white/10 flex justify-between items-center">
-              <div>
-                <h3 class="text-xl font-bebas text-white tracking-widest">⚡ PALPITES RÁPIDOS</h3>
-                <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mt-0.5">Próximos confrontos da rodada</p>
+              <template v-if="isFinalizado">
+                <div>
+                  <h3 class="text-xl font-bebas text-white tracking-widest">🏆 RETROSPECTIVA FINAL</h3>
+                  <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mt-0.5">Resumo da temporada encerrada</p>
+                </div>
+                <span class="text-[9px] font-black uppercase tracking-widest bg-yellow-500/15 text-yellow-400 border border-yellow-500/30 px-3 py-1 rounded-full whitespace-nowrap shrink-0">
+                  🏁 Finalizado
+                </span>
+              </template>
+              <template v-else>
+                <div>
+                  <h3 class="text-xl font-bebas text-white tracking-widest">⚡ PALPITES RÁPIDOS</h3>
+                  <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mt-0.5">Próximos confrontos da rodada</p>
+                </div>
+                <span v-if="rodada" class="text-[9px] font-black uppercase tracking-widest bg-brand-500/10 text-brand-400 border border-brand-500/20 px-3 py-1 rounded-full whitespace-nowrap shrink-0">
+                  Rodada {{ rodada.numero_rodada }}
+                </span>
+              </template>
+            </div>
+
+            <!-- Modo Campeonato Finalizado: Pódio Oficial + Resumo da Campanha + Últimos Palpites -->
+            <div v-if="isFinalizado" class="flex-1 flex flex-col">
+              <div class="p-5 sm:p-8 space-y-6">
+                <!-- Mini Pódio Oficial -->
+                <div v-if="ranking.length > 0" class="space-y-3">
+                  <span class="text-[10px] font-black uppercase tracking-[0.2em] text-yellow-400 block">Pódio Oficial da Temporada</span>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div
+                      v-for="entry in ranking.slice(0, 3)"
+                      :key="entry.usuario_id"
+                      class="p-4 rounded-2xl border flex items-center gap-3 transition-all"
+                      :class="entry.position === 1
+                        ? 'bg-yellow-500/10 border-yellow-500/35'
+                        : entry.position === 2
+                          ? 'bg-slate-400/10 border-slate-400/25'
+                          : 'bg-orange-500/10 border-orange-500/25'"
+                    >
+                      <span class="text-2xl shrink-0">
+                        {{ entry.position === 1 ? '🥇' : entry.position === 2 ? '🥈' : '🥉' }}
+                      </span>
+                      <img v-if="entry.escudo_url" :src="entry.escudo_url" class="w-8 h-8 object-contain shrink-0" />
+                      <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-white truncate">{{ entry.nome }}</p>
+                        <p class="text-[10px] font-black uppercase tracking-wider"
+                          :class="entry.position === 1 ? 'text-yellow-400' : entry.position === 2 ? 'text-slate-300' : 'text-orange-400'">
+                          {{ entry.total_pontos }} pts
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Resumo da Campanha do Jogador -->
+                <div v-if="userRankingEntry" class="space-y-3">
+                  <span class="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400 block">Resumo da Sua Campanha</span>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500 block">Cravadas 🎯</span>
+                      <span class="font-bebas text-2xl text-brand-400">{{ userRankingEntry.total_cravados }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500 block">Acertos ✅</span>
+                      <span class="font-bebas text-2xl text-emerald-400">{{ userRankingEntry.total_acertos }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500 block">Palpites</span>
+                      <span class="font-bebas text-2xl text-white">{{ userRankingEntry.total_palpites }}</span>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/5 text-center">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500 block">Aproveit. 📈</span>
+                      <span class="font-bebas text-2xl text-yellow-400">{{ userAproveitamento }}%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex justify-end">
+                  <NuxtLink
+                    to="/ranking"
+                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-500/15 hover:bg-brand-500/25 border border-brand-500/30 text-brand-300 text-[10px] font-black uppercase tracking-widest transition-all"
+                  >
+                    Ver Classificação Completa →
+                  </NuxtLink>
+                </div>
               </div>
-              <span v-if="rodada" class="text-[9px] font-black uppercase tracking-widest bg-brand-500/10 text-brand-400 border border-brand-500/20 px-3 py-1 rounded-full whitespace-nowrap shrink-0">
-                Rodada {{ rodada.numero_rodada }}
-              </span>
+
+              <!-- Últimos Palpites (Read-Only) -->
+              <div v-if="lastClosedRound && Object.keys(lastRoundBets).length > 0" class="border-t border-white/5">
+                <div class="px-6 py-3 flex items-center gap-2">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                  <span class="text-[9px] font-black uppercase tracking-widest text-gray-500">Seus palpites finais — Rodada {{ lastClosedRound.numero_rodada }}</span>
+                </div>
+                <div class="opacity-55 divide-y divide-white/5 max-h-[360px] overflow-y-auto" style="-webkit-overflow-scrolling: touch;">
+                  <div
+                    v-for="jogo in [...lastClosedRound.partidas].sort((a: any, b: any) => new Date(a.data_partida).getTime() - new Date(b.data_partida).getTime())"
+                    :key="jogo.id"
+                    class="pointer-events-none"
+                  >
+                    <BetMatchCard
+                      :match="jogo"
+                      :model-value="lastRoundBets[jogo.id] || { id: null, gols_casa_bet: 0, gols_fora_bet: 0 }"
+                      @update:model-value="() => {}"
+                      :shield-home="(jogo as any).api_team_home_id != null ? escudosMap[(jogo as any).api_team_home_id] : undefined"
+                      :shield-away="(jogo as any).api_team_away_id != null ? escudosMap[(jogo as any).api_team_away_id] : undefined"
+                      :is-locked="true"
+                    />
+                  </div>
+                </div>
+                <div class="py-3 text-center">
+                  <span class="text-[9px] text-gray-500 font-bold uppercase tracking-widest">👁 Somente visualização</span>
+                </div>
+              </div>
             </div>
 
             <!-- Loading Bets -->
-            <div v-if="loadingBets" class="flex-1 flex flex-col items-center justify-center p-20 text-center space-y-6">
+            <div v-else-if="loadingBets" class="flex-1 flex flex-col items-center justify-center p-20 text-center space-y-6">
               <div class="w-16 h-16 border-4 border-brand-500/20 border-t-brand-500 rounded-full animate-spin"></div>
               <span class="text-brand-400 font-bebas text-3xl tracking-widest">Sincronizando Partidas...</span>
             </div>
@@ -332,8 +667,8 @@
               </div>
             </div>
 
-            <!-- Barra de Ações (Apenas se a rodada estiver aberta e houver palpites para salvar) -->
-            <div v-if="quickMatches.length > 0 && !locked && !isAguardandoEscolha && !isPalpitesFechados" class="p-6 bg-white/5 border-t border-white/5 flex justify-end">
+            <!-- Barra de Ações (Apenas se o campeonato estiver ativo, rodada aberta e houver palpites para salvar) -->
+            <div v-if="!isFinalizado && quickMatches.length > 0 && !locked && !isAguardandoEscolha && !isPalpitesFechados" class="p-6 bg-white/5 border-t border-white/5 flex justify-end">
               <button 
                 @click="handleSaveQuickBets" 
                 :disabled="salvandoBets" 
@@ -351,7 +686,9 @@
           <div class="bg-white/5 border border-white/10 rounded-[2.5rem] overflow-hidden shadow-2xl p-6 space-y-6 flex-1 flex flex-col justify-between">
             <div>
               <h3 class="text-sm font-black uppercase tracking-[0.2em] text-white">🏆 RANKING DO BOLÃO</h3>
-              <p class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mt-1">Classificação atualizada</p>
+              <p class="text-[10px] font-bold uppercase tracking-wider mt-1" :class="isFinalizado ? 'text-yellow-400' : 'text-gray-500'">
+                {{ isFinalizado ? 'Classificação final oficial' : 'Classificação atualizada' }}
+              </p>
             </div>
             
             <div v-if="loadingRanking" class="flex flex-col items-center justify-center py-10 space-y-2 flex-1">
@@ -385,7 +722,10 @@
                   <img v-if="entry.escudo_url" :src="entry.escudo_url" class="w-8 h-8 object-contain shrink-0" />
                   <span v-else class="w-8 h-8 rounded-full bg-white/5 border border-white/10 text-xs flex items-center justify-center font-bebas text-gray-400 shrink-0">{{ entry.nome.charAt(0) }}</span>
                   <div class="min-w-0">
-                    <p class="text-xs font-bold text-white truncate max-w-[120px]">{{ entry.nome }}</p>
+                    <div class="flex items-center gap-1.5">
+                      <p class="text-xs font-bold text-white truncate max-w-[120px]">{{ entry.nome }}</p>
+                      <span v-if="isFinalizado && entry.position === 1" class="text-[9px] font-black text-yellow-400 uppercase tracking-wider shrink-0">👑</span>
+                    </div>
                     <p class="text-[9px] text-gray-500 font-bold uppercase tracking-widest truncate">{{ entry.time_nome || 'Sem Time' }}</p>
                   </div>
                 </div>
@@ -453,7 +793,23 @@
             </div>
 
             <div class="space-y-4 flex-1 flex flex-col justify-center">
-              <div class="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3">
+              <div v-if="isFinalizado" class="p-4 rounded-2xl bg-yellow-500/5 border border-yellow-500/20 space-y-3">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-gray-400 font-bold uppercase text-[10px]">Situação:</span>
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black tracking-wider bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
+                    🏆 Finalizado
+                  </span>
+                </div>
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-gray-400 font-bold uppercase text-[10px]">Rodadas Concluídas:</span>
+                  <span class="text-white font-black">{{ campeonatoAtivo.max_rodadas || 38 }}/{{ campeonatoAtivo.max_rodadas || 38 }}</span>
+                </div>
+                <div v-if="championEntry" class="flex items-center justify-between text-xs">
+                  <span class="text-gray-400 font-bold uppercase text-[10px]">Campeão Oficial:</span>
+                  <span class="text-yellow-400 font-bold truncate max-w-[180px]">🏆 {{ championEntry.nome }} ({{ championEntry.total_pontos }} pts)</span>
+                </div>
+              </div>
+              <div v-else class="p-4 rounded-2xl bg-white/[0.02] border border-white/5 space-y-3">
                 <div class="flex items-center justify-between text-xs">
                   <span class="text-gray-400 font-bold uppercase text-[10px]">Rodada Ativa:</span>
                   <span class="text-brand-400 font-black">Rodada {{ rodada?.numero_rodada || '-' }}</span>
@@ -471,6 +827,9 @@
                 </div>
               </div>
 
+              <NuxtLink v-if="isFinalizado" to="/admin/relatorio" class="block w-full text-center py-3.5 bg-yellow-500 hover:bg-yellow-400 active:scale-[0.98] rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] text-black transition-all shadow-lg">
+                Exportar Relatório Final →
+              </NuxtLink>
               <NuxtLink to="/admin/rodadas" class="block w-full text-center py-3.5 bg-brand-500 hover:bg-brand-600 active:scale-[0.98] rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] text-white transition-all shadow-[0_0_20px_var(--brand-glow)]">
                 Gerenciar Rodadas & Extras no Painel →
               </NuxtLink>
@@ -507,21 +866,22 @@
           </div>
        </div>
 
-       <div v-if="campeonatos.length === 0" class="py-20 text-center">
+       <div v-if="activeLobbyCamps.length === 0 && finishedLobbyCamps.length === 0" class="py-20 text-center">
           <span class="text-6xl mb-4 block opacity-50">⚽</span>
-          <h3 class="text-2xl font-bebas text-gray-500 tracking-widest">Nenhum Campeonato Ativo</h3>
+          <h3 class="text-2xl font-bebas text-gray-500 tracking-widest">Nenhum Campeonato Disponível</h3>
           <p class="text-gray-600 mt-2 text-sm max-w-sm mx-auto">Peça para o administrador ativar novos bolões para você começar a palpitar.</p>
        </div>
 
-       <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+       <div v-else class="space-y-10">
+          <div v-if="activeLobbyCamps.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <div 
-             v-for="camp in campeonatos.filter(c => c.status === 'ativo')" 
+             v-for="camp in activeLobbyCamps" 
              :key="camp.id"
              class="group relative flex flex-col text-left overflow-hidden bg-white dark:bg-[#151515] rounded-[2rem] border shadow-xl transition-all duration-500 outline-none"
              :class="hasAccess(camp)
                ? 'hover:bg-gray-50 dark:hover:bg-[#1a1a1a] border-gray-200 dark:border-white/5 hover:border-brand-500/50 cursor-pointer hover:shadow-glow-brand'
                : 'border-gray-200 dark:border-white/5 opacity-90'"
-             @click="hasAccess(camp) ? enterBolao(camp.id) : null"
+             @click="hasAccess(camp) ? enterBolao(camp) : null"
           >
              <!-- Decoration Flow -->
              <div class="absolute -top-16 -right-16 w-32 h-32 rounded-full blur-2xl transition-colors duration-500 pointer-events-none"
@@ -617,6 +977,66 @@
                  </svg>
              </button>
           </div>
+          </div>
+
+          <!-- Bolões Encerrados (Sala de Troféus) -->
+          <div v-if="finishedLobbyCamps.length > 0" class="space-y-4">
+            <div class="flex items-center gap-3">
+              <span class="text-lg">🏁</span>
+              <div>
+                <h3 class="text-xl font-bebas text-gray-900 dark:text-white tracking-widest">Campeonatos Encerrados</h3>
+                <p class="text-[10px] font-bold uppercase tracking-widest text-gray-500">Consulte o campeão oficial e sua colocação final</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div
+                v-for="camp in finishedLobbyCamps"
+                :key="camp.id"
+                class="group relative flex flex-col text-left overflow-hidden bg-white dark:bg-[#151515] rounded-[2rem] border border-yellow-500/20 hover:border-yellow-500/50 shadow-xl transition-all duration-500 outline-none cursor-pointer"
+                @click="enterBolao(camp)"
+              >
+                <div class="absolute -top-16 -right-16 w-32 h-32 rounded-full blur-2xl bg-yellow-500/10 group-hover:bg-yellow-500/20 transition-colors duration-500 pointer-events-none"></div>
+
+                <div class="p-8 flex-1 w-full space-y-6 z-10">
+                  <div class="w-20 h-20 rounded-2xl bg-gray-100 dark:bg-black/40 border border-yellow-500/20 flex items-center justify-center p-2 shadow-inner group-hover:scale-110 transition-transform duration-500 relative overflow-hidden">
+                    <img
+                      v-if="camp.logo_url"
+                      :src="camp.logo_url"
+                      :alt="camp.nome"
+                      class="w-full h-full object-contain drop-shadow-lg relative z-10"
+                      @error="(e) => (e.target as HTMLImageElement).src = 'https://crests.football-data.org/764.png'"
+                    >
+                    <span v-else class="text-3xl">🏆</span>
+                  </div>
+
+                  <div>
+                    <div class="flex items-center gap-2 mb-2 flex-wrap">
+                      <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest bg-yellow-500/15 text-yellow-400 border border-yellow-500/30">
+                        🏁 Finalizado
+                      </span>
+                      <span v-if="!isAdmin && hasAccess(camp)" class="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        ⚽ Participou
+                      </span>
+                      <span class="text-[10px] font-bold text-gray-500 uppercase tracking-widest">{{ camp.season || new Date().getFullYear() }}</span>
+                    </div>
+                    <h3 class="text-2xl font-bebas tracking-widest text-gray-900 dark:text-white group-hover:text-yellow-400 transition-colors">
+                      {{ camp.nome }}
+                    </h3>
+                    <p v-if="camp.apelido_grupo" class="text-xs text-amber-400 font-bold mt-0.5">📎 {{ camp.apelido_grupo }}</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 uppercase font-bold tracking-wider text-[10px]">{{ camp.max_rodadas }} Rodadas Concluídas</p>
+                  </div>
+                </div>
+
+                <div class="w-full bg-yellow-500/10 border-t border-yellow-500/20 py-4 px-8 flex justify-between items-center z-10 group-hover:bg-yellow-500 transition-colors duration-300">
+                  <span class="text-xs font-black uppercase tracking-[0.2em] text-yellow-400 group-hover:text-black transition-colors">Ver Resultado Final</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-yellow-400 group-hover:text-black group-hover:translate-x-1 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
        </div>
     </div>
 
@@ -642,7 +1062,8 @@ const router = useRouter()
 const toast = useToast()
 
 const isAdmin = computed(() => profile.value?.is_admin === true)
-const { campeonatos, campeonatoAtivo, selecionarCampeonato, isCopaAtivo } = useCampeonato()
+const { campeonatos, campeonatoAtivo, selecionarCampeonato, isCopaAtivo, isFinalizadoAtivo } = useCampeonato()
+const isFinalizado = isFinalizadoAtivo
 const { solicitarAcessoBolao } = useSolicitacoes()
 
 // Composables de dados do Dashboard
@@ -704,6 +1125,20 @@ const userAproveitamento = computed(() => {
   if (!entry || !entry.total_palpites) return 0
   return Math.round(((entry.total_cravados + entry.total_acertos) / entry.total_palpites) * 100)
 })
+
+const championEntry = computed(() => ranking.value[0] || null)
+const totalParticipants = computed(() => ranking.value.length)
+const isUserChampion = computed(() => !isAdmin.value && userRankingEntry.value?.position === 1)
+const isUserPodium = computed(() => !isAdmin.value && (userRankingEntry.value?.position === 2 || userRankingEntry.value?.position === 3))
+const isUserMestreBrasa = computed(() => !isAdmin.value && totalParticipants.value >= 3 && userRankingEntry.value?.position === totalParticipants.value)
+const isUserAuxiliarBrasa = computed(() => !isAdmin.value && totalParticipants.value >= 3 && userRankingEntry.value?.position === totalParticipants.value - 1)
+const userPointsGapToChampion = computed(() => {
+  if (!championEntry.value || !userRankingEntry.value) return 0
+  return Math.max(0, championEntry.value.total_pontos - userRankingEntry.value.total_pontos)
+})
+
+const activeLobbyCamps = computed(() => campeonatos.value.filter(c => c.status === 'ativo'))
+const finishedLobbyCamps = computed(() => campeonatos.value.filter(c => c.status === 'finalizado'))
 
 // Status auxiliares de rodada
 const isAguardandoEscolha = computed(() => {
@@ -961,8 +1396,19 @@ const getWhatsAppLink = (user: any) => {
   return `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${text}`
 }
 
-const enterBolao = (id: string) => {
+const enterBolao = (campOrId: any) => {
+    const id = typeof campOrId === 'string' ? campOrId : campOrId.id
+    const status = typeof campOrId === 'string'
+      ? campeonatos.value.find(c => c.id === id)?.status
+      : campOrId.status
+
     selecionarCampeonato(id)
+    if (status === 'finalizado') {
+      if (process.client) {
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+      return
+    }
     if (!isAdmin.value) {
       router.push('/palpites')
     }

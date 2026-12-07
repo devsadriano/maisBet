@@ -6,7 +6,14 @@
         <h1 class="text-4xl md:text-5xl font-bebas tracking-tighter text-white leading-none flex flex-wrap items-center gap-x-4">
           DASHBOARD <span class="text-brand-500">DA COMPETIÇÃO</span>
         </h1>
-        <div class="flex items-center gap-3">
+        <div v-if="isFinalizado" class="flex items-center gap-3">
+          <span class="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-yellow-500/15 text-yellow-400 border border-yellow-500/30">
+            🏁 Resultado Final Oficial
+          </span>
+          <div class="h-1 w-1 rounded-full bg-white/20" />
+          <p class="text-amber-400/90 text-[10px] font-black uppercase tracking-[0.2em]">Campeonato Encerrado · Classificação Definitiva</p>
+        </div>
+        <div v-else class="flex items-center gap-3">
           <BaseBadge variant="brand" pulse>Painel Oficial</BaseBadge>
           <div class="h-1 w-1 rounded-full bg-white/20" />
           <p class="text-gray-400 text-[10px] font-black uppercase tracking-[0.2em] animate-pulse">Central de Resultados ao Vivo</p>
@@ -47,17 +54,19 @@
         </div>
 
         <template v-else>
-          <RankingPodium :top-three="topThree" />
+          <RankingPodium :top-three="topThree" :is-finalized="isFinalizado" />
 
           <RankingGeneralTable 
             v-if="ranking.length > 0" 
             :entries="ranking" 
             :current-user-id="user?.id || ''" 
+            :is-finalized="isFinalizado"
           />
 
           <RankingShameZone 
             v-if="ranking.length >= 3" 
             :entries="ranking" 
+            :is-finalized="isFinalizado"
           />
 
           <div v-else class="py-20 text-center">
@@ -145,7 +154,8 @@ watch(() => route.query.tab, (tab) => {
   }
 })
 
-const { campeonatoAtivo } = useCampeonato()
+const { campeonatoAtivo, isFinalizadoAtivo } = useCampeonato()
+const isFinalizado = isFinalizadoAtivo
 
 // Initialization
 onMounted(async () => {

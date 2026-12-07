@@ -9,6 +9,7 @@ interface UserRanking {
 
 defineProps<{
   topThree: UserRanking[]
+  isFinalized?: boolean
 }>()
 </script>
 
@@ -44,22 +45,30 @@ defineProps<{
       <div class="flex flex-col items-center space-y-6 transition-transform group-hover:-translate-y-4 duration-500">
         <div class="relative" style="transform: translateZ(0);">
           <div class="absolute inset-0 bg-brand-500/20 rounded-full scale-150 animate-pulse-glow" style="filter: blur(50px); will-change: box-shadow; transform: translateZ(0);" />
-          <div class="relative w-32 h-32 rounded-full border-4 border-brand-500 overflow-hidden shadow-[0_0_40px_rgba(14,165,233,0.3)] bg-pitch-800 scale-110">
+          <div class="relative w-32 h-32 rounded-full border-4 overflow-hidden bg-pitch-800 scale-110"
+            :class="isFinalized ? 'border-yellow-400 shadow-[0_0_45px_rgba(250,204,21,0.4)]' : 'border-brand-500 shadow-[0_0_40px_rgba(14,165,233,0.3)]'">
             <img v-if="topThree[0].escudo_url" :src="topThree[0].escudo_url" class="absolute inset-0 w-full h-full object-contain p-4 opacity-15" alt="" />
-            <div class="absolute inset-0 flex items-center justify-center font-bebas text-6xl text-brand-500 drop-shadow-[0_0_10px_rgba(14,165,233,0.5)]">
+            <div class="absolute inset-0 flex items-center justify-center font-bebas text-6xl"
+              :class="isFinalized ? 'text-yellow-400 drop-shadow-[0_0_10px_rgba(250,204,21,0.5)]' : 'text-brand-500 drop-shadow-[0_0_10px_rgba(14,165,233,0.5)]'">
               {{ topThree[0].nome.charAt(0) }}
             </div>
           </div>
-          <div class="absolute -bottom-1 -right-1 w-12 h-12 bg-brand-500 border-4 border-pitch-900 rounded-full flex items-center justify-center font-bebas text-2xl text-white shadow-2xl animate-bounce">
+          <span v-if="isFinalized" class="absolute -top-6 left-1/2 -translate-x-1/2 text-3xl drop-shadow-lg">👑</span>
+          <div class="absolute -bottom-1 -right-1 w-12 h-12 border-4 border-pitch-900 rounded-full flex items-center justify-center font-bebas text-2xl shadow-2xl animate-bounce"
+            :class="isFinalized ? 'bg-yellow-400 text-black' : 'bg-brand-500 text-white'">
             1
           </div>
         </div>
         <div class="text-center">
+          <span v-if="isFinalized" class="inline-block mb-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
+            🏆 Campeão Oficial
+          </span>
           <h3 class="text-gray-900 dark:text-white text-xl font-bebas tracking-widest">{{ topThree[0].nome }}</h3>
-          <p class="text-brand-600 dark:text-brand-400 text-xs font-black uppercase tracking-widest">{{ topThree[0].time_nome || 'Sem Time' }}</p>
+          <p class="text-xs font-black uppercase tracking-widest" :class="isFinalized ? 'text-yellow-400' : 'text-brand-600 dark:text-brand-400'">{{ topThree[0].time_nome || 'Sem Time' }}</p>
         </div>
-        <div class="bg-brand-500/10 border border-brand-500/30 dark:border-brand-500/20 px-8 py-5 rounded-[2rem] w-full text-center relative overflow-hidden">
-          <span class="block text-5xl font-bebas text-brand-600 dark:text-brand-400 relative z-10">{{ topThree[0].total_pontos }} <span class="text-xl">PTS</span></span>
+        <div class="px-8 py-5 rounded-[2rem] w-full text-center relative overflow-hidden border"
+          :class="isFinalized ? 'bg-yellow-500/15 border-yellow-500/35' : 'bg-brand-500/10 border-brand-500/30 dark:border-brand-500/20'">
+          <span class="block text-5xl font-bebas relative z-10" :class="isFinalized ? 'text-yellow-400' : 'text-brand-600 dark:text-brand-400'">{{ topThree[0].total_pontos }} <span class="text-xl">PTS</span></span>
         </div>
       </div>
     </div>

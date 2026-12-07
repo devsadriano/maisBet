@@ -21,8 +21,17 @@
       <div v-for="camp in campeonatos" :key="camp.id" class="bg-white/5 border border-white/10 rounded-2xl p-6 relative flex flex-col justify-between">
         <div class="mb-6">
           <div class="flex items-center justify-between mb-4">
-            <span class="text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded" :class="camp.status === 'ativo' ? 'bg-emerald-500/20 text-emerald-400' : (camp.status === 'arquivado' ? 'bg-gray-500/20 text-gray-400' : 'bg-amber-500/20 text-amber-500')">
-              {{ camp.status }}
+            <span
+              class="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded"
+              :class="camp.status === 'ativo'
+                ? 'bg-emerald-500/20 text-emerald-400'
+                : camp.status === 'finalizado'
+                  ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30'
+                  : camp.status === 'arquivado'
+                    ? 'bg-gray-500/20 text-gray-400'
+                    : 'bg-amber-500/20 text-amber-500'"
+            >
+              {{ camp.status === 'finalizado' ? '🏆 Finalizado' : camp.status }}
             </span>
             <span class="text-xs text-gray-500 font-mono">{{ camp.api_competition_code }}</span>
           </div>
@@ -65,7 +74,7 @@
           </div>
         </div>
         
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <button 
              v-if="camp.status === 'rascunho'" 
              @click="iniciarBolao(camp.id)" 
@@ -74,15 +83,59 @@
           >
             {{ isStarting === camp.id ? 'Baixando...' : '▶ IMPORTAR & INICIAR' }}
           </button>
+
+          <template v-if="camp.status === 'ativo'">
+            <button
+              @click="finalizarBolao(camp)"
+              :disabled="updatingStatusId === camp.id"
+              class="flex-1 py-2 px-3 bg-yellow-500/15 hover:bg-yellow-500/25 text-yellow-400 border border-yellow-500/30 hover:border-yellow-500/50 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95 disabled:opacity-50"
+            >
+              {{ updatingStatusId === camp.id ? 'Salvando...' : '🏆 Finalizar' }}
+            </button>
+            <button
+              @click="arquivarBolao(camp.id)"
+              :disabled="updatingStatusId === camp.id"
+              class="flex-1 py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 hover:border-amber-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95 disabled:opacity-50"
+            >
+              Arquivar
+            </button>
+          </template>
+
+          <template v-if="camp.status === 'finalizado'">
+            <button
+              @click="reabrirBolao(camp)"
+              :disabled="updatingStatusId === camp.id"
+              class="flex-1 py-2 px-3 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 border border-brand-500/20 hover:border-brand-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95 disabled:opacity-50"
+            >
+              {{ updatingStatusId === camp.id ? 'Salvando...' : 'Reabrir' }}
+            </button>
+            <button
+              @click="arquivarBolao(camp.id)"
+              :disabled="updatingStatusId === camp.id"
+              class="flex-1 py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 hover:border-amber-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95 disabled:opacity-50"
+            >
+              Arquivar
+            </button>
+          </template>
+
+          <template v-if="camp.status === 'arquivado'">
+            <button
+              @click="reativarBolao(camp.id)"
+              :disabled="updatingStatusId === camp.id"
+              class="py-2 px-3 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 border border-brand-500/20 hover:border-brand-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95 disabled:opacity-50"
+            >
+              Reativar
+            </button>
+            <button
+              @click="marcarComoFinalizadoSemConfirm(camp.id)"
+              :disabled="updatingStatusId === camp.id"
+              class="flex-1 py-2 px-3 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-400 border border-yellow-500/20 hover:border-yellow-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95 disabled:opacity-50"
+            >
+              Voltar p/ Finalizado
+            </button>
+          </template>
           
-          <button v-if="camp.status === 'ativo'" @click="arquivarBolao(camp.id)" class="flex-1 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 hover:border-amber-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95">
-            Arquivar do Painel
-          </button>
-          <button v-if="camp.status === 'arquivado'" @click="reativarBolao(camp.id)" class="py-2 px-4 bg-brand-500/10 hover:bg-brand-500/20 text-brand-400 border border-brand-500/20 hover:border-brand-500/40 rounded-xl font-bold uppercase tracking-wider text-xs transition-colors active:scale-95">
-            Reativar
-          </button>
-          
-          <button v-if="camp.status !== 'ativo'" @click="deletarBolao(camp.id)" class="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-xl transition-colors border border-red-500/20" title="Excluir Definitivamente">
+          <button v-if="camp.status !== 'ativo' && camp.status !== 'finalizado'" @click="deletarBolao(camp.id)" class="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-xl transition-colors border border-red-500/20" title="Excluir Definitivamente">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
           </button>
         </div>
@@ -111,14 +164,17 @@ import { ref, onMounted } from 'vue'
 import BaseToast from '~/components/ui/BaseToast.vue'
 import WizardCampeonato from '~/components/admin/WizardCampeonato.vue'
 import { useToast } from '~/composables/useToast'
+import { useCampeonato } from '~/composables/useCampeonato'
 
 definePageMeta({ middleware: 'is-admin', layout: 'admin' })
 
 const supabase = useSupabaseClient()
+const { fetchCampeonatos: refreshGlobalCampeonatos } = useCampeonato()
 const campeonatos = ref<any[]>([])
 const sistemas = ref<any[]>([])
 const loading = ref(true)
 const isStarting = ref<string | null>(null)
+const updatingStatusId = ref<string | null>(null)
 const showModal = ref(false)
 const toast = useToast()
 
@@ -163,15 +219,62 @@ const toggleFormato = async (camp: any) => {
   }
 }
 
+const updateCampStatus = async (id: string, status: 'ativo' | 'finalizado' | 'arquivado') => {
+  updatingStatusId.value = id
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session) throw new Error('Sessão expirada. Faça login novamente.')
+
+    const res: any = await $fetch(`/api/admin/championships/${id}/status`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${session.access_token}`
+      },
+      body: { status }
+    })
+
+    await Promise.all([fetchDados(), refreshGlobalCampeonatos(true)])
+    return res
+  } catch (err: any) {
+    toast.error('Erro ao atualizar status: ' + (err?.data?.message || err?.message || err))
+    return null
+  } finally {
+    updatingStatusId.value = null
+  }
+}
+
+const finalizarBolao = async (camp: any) => {
+  const copaAviso = camp.formato === 'copa'
+    ? '\n\n⚠️ ATENÇÃO (Copa): Verifique se você já lançou a pontuação dos Palpites Especiais (Campeão, Artilheiro e Melhor do Grupo) antes de finalizar!'
+    : ''
+  if (!confirm(`Finalizar "${camp.nome}"?\n\nO bolão passará a exibir o Campeão Oficial e a colocação final no painel dos jogadores e disparará a notificação de encerramento.${copaAviso}`)) return
+
+  const res = await updateCampStatus(camp.id, 'finalizado')
+  if (res) {
+    toast.success(`🏆 Campeonato finalizado!${res.notificationsSent ? ` (${res.notificationsSent} notificação(ões) enviada(s))` : ''}`)
+  }
+}
+
+const reabrirBolao = async (camp: any) => {
+  if (!confirm(`Reabrir "${camp.nome}" para o status ATIVO?`)) return
+  const res = await updateCampStatus(camp.id, 'ativo')
+  if (res) toast.success('Campeonato reaberto como ativo!')
+}
+
+const marcarComoFinalizadoSemConfirm = async (id: string) => {
+  const res = await updateCampStatus(id, 'finalizado')
+  if (res) toast.success('Campeonato restaurado para Finalizado!')
+}
+
 const arquivarBolao = async (id: string) => {
-   if(!confirm('Tem certeza que deseja ARQUIVAR este campeonato? O layout sumirá da tela principal.')) return
-   await supabase.from('campeonatos').update({ status: 'arquivado' }).eq('id', id)
-   fetchDados()
+  if (!confirm('Tem certeza que deseja ARQUIVAR este campeonato? Ele ficará oculto da tela dos jogadores (mas preservado nos relatórios).')) return
+  const res = await updateCampStatus(id, 'arquivado')
+  if (res) toast.success('Campeonato arquivado!')
 }
 
 const reativarBolao = async (id: string) => {
-   await supabase.from('campeonatos').update({ status: 'ativo' }).eq('id', id)
-   fetchDados()
+  const res = await updateCampStatus(id, 'ativo')
+  if (res) toast.success('Campeonato reativado!')
 }
 
 const deletarBolao = async (id: string) => {

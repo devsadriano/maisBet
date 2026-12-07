@@ -136,7 +136,7 @@ export const useRoundRanking = () => {
           else if (pts > 0) acertos++
         })
 
-        const acessoUser = (acessosData as any[] || []).find(a => a.email === u.email)
+        const acessoUser = (acessosData as any[] || []).find(a => a.email.toLowerCase() === u.email.toLowerCase())
 
         return {
           usuario_id: u.id,

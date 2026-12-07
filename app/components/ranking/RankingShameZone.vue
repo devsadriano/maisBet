@@ -10,6 +10,7 @@ interface UserRanking {
 
 const props = defineProps<{
   entries: UserRanking[]
+  isFinalized?: boolean
 }>()
 
 const bottomTwo = computed(() => {
@@ -34,10 +35,12 @@ const auxiliar = computed(() => bottomTwo.value[1])
       <div class="relative z-10 text-center pt-10 pb-6 px-6">
         <span class="text-6xl block mb-4 drop-shadow-xl animate-bounce">🔥</span>
         <h2 class="text-4xl md:text-5xl lg:text-6xl font-bebas text-red-600 dark:text-red-400 tracking-[0.15em] uppercase leading-none mb-3">
-          Escalados pra Brasa
+          {{ isFinalized ? 'Oficialmente na Brasa!' : 'Escalados pra Brasa' }}
         </h2>
         <p class="text-sm sm:text-base text-red-800/80 dark:text-red-300/70 max-w-xl mx-auto leading-relaxed italic font-medium">
-          Já podem ir treinando… a carne do churrasco de premiação não vai se assar sozinha!
+          {{ isFinalized
+            ? 'Campeonato encerrado! A churrasqueira já tem donos oficiais para a festa de premiação!'
+            : 'Já podem ir treinando… a carne do churrasco de premiação não vai se assar sozinha!' }}
         </p>
       </div>
 
@@ -101,7 +104,7 @@ const auxiliar = computed(() => bottomTwo.value[1])
       <!-- Footer tagline -->
       <div class="relative z-10 text-center pb-8 px-6 border-t border-red-500/10 pt-6">
         <p class="text-xs sm:text-sm text-red-800/60 dark:text-white/30 uppercase tracking-[0.3em] font-black">
-           Separe o carvão e coloque o avental
+           {{ isFinalized ? 'Carvão comprado e avental garantido' : 'Separe o carvão e coloque o avental' }}
         </p>
       </div>
     </div>
