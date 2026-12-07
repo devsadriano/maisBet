@@ -115,17 +115,20 @@ export const useSolicitacoes = () => {
           email: sol.email,
           campeonato_id
         }))
-        await supabase.from('campeonato_acessos').upsert(toInsert, {
-          onConflict: 'id'
+        const { error: aceErr } = await supabase.from('campeonato_acessos').upsert(toInsert, {
+          onConflict: 'campeonato_id,email',
+          ignoreDuplicates: true
         })
+        if (aceErr) console.warn('[useSolicitacoes] Erro ao vincular bolões:', aceErr.message)
       }
 
       // 4. If acesso_bolao: insert specific campeonato access
       if (sol.tipo === 'acesso_bolao' && sol.campeonato_id) {
-        await supabase.from('campeonato_acessos').upsert({
+        const { error: aceBolaoErr } = await supabase.from('campeonato_acessos').upsert({
           email: sol.email,
           campeonato_id: sol.campeonato_id
-        }, { onConflict: 'id' })
+        }, { onConflict: 'campeonato_id,email', ignoreDuplicates: true })
+        if (aceBolaoErr) console.warn('[useSolicitacoes] Erro ao vincular acesso ao bolão:', aceBolaoErr.message)
 
         // 4b. Auto-resolve pending acesso_sistema for the same user, if any.
         //     Approving someone for the championship implies accepting them into the system.

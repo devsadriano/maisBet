@@ -318,12 +318,20 @@ const closeDropdown = () => {
   showDropdown.value = false
 }
 
+const applyDeepLinkCamp = () => {
+  const qCamp = route.query.camp
+  if (typeof qCamp === 'string' && qCamp && campeonatos.value.some(c => c.id === qCamp)) {
+    selecionarCampeonato(qCamp)
+  }
+}
+
 onMounted(() => {
   initTheme()
   window.addEventListener('click', closeDropdown)
   if (user.value) {
     initPushState()
   }
+  applyDeepLinkCamp()
 })
 
 onUnmounted(() => {
@@ -340,6 +348,7 @@ await useAsyncData('init-layout', async () => {
     // Sempre force=true: garante que os campeonatos são recarregados com isAdmin correto.
     // O waitForProfile() dentro de fetchCampeonatos protege contra race conditions.
     await fetchCampeonatos(true)
+    applyDeepLinkCamp()
   }
   return true
 })
@@ -352,14 +361,20 @@ watch(user, async (newUser, oldUser) => {
     await waitForProfile()
     // Força novo fetch pois o papel do usuário pode ter mudado
     await fetchCampeonatos(true)
+    applyDeepLinkCamp()
   }
+})
+
+watch(() => route.query.camp, () => {
+  applyDeepLinkCamp()
 })
 
 const requiresTeamSelection = computed(() => {
   if (!user.value) return false
   if (isAdmin.value) return false
-  // Não pede se estivermos fora de um campeonato
+  // Não pede se estivermos fora de um campeonato ou em campeonato encerrado
   if (!campeonatoAtivo.value) return false 
+  if (campeonatoAtivo.value.status === 'finalizado') return false
   // Pede se o acesso desse campeonato ainda não tem time selecionado
   if (currentAcesso.value && !currentAcesso.value.time_id) return true
   

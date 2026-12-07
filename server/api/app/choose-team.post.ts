@@ -47,14 +47,23 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 500, statusMessage: `Erro ao salvar: ${updateErr.message}` })
   }
 
-  // 5. Atualiza os jogos obrigatórios para refletir a nova seleção
+  // 5. Atualiza jogos obrigatórios, limpa extras conflitantes e recalcula required_extra_games
   try {
-    // Buscar rodadas ativas
-    const { data: rodadas } = await supabase
-      .from('rodadas')
-      .select('id')
-      .eq('campeonato_id', acesso.campeonato_id)
-      .in('status', ['aberta', 'aguardando_escolha'])
+    const [{ data: campInfo }, { data: rodadas }] = await Promise.all([
+      supabase
+        .from('campeonatos')
+        .select('formato, max_rodadas')
+        .eq('id', acesso.campeonato_id)
+        .maybeSingle(),
+      supabase
+        .from('rodadas')
+        .select('id, numero_rodada, status')
+        .eq('campeonato_id', acesso.campeonato_id)
+        .in('status', ['aberta', 'aguardando_escolha'])
+    ])
+
+    const isCopa = campInfo?.formato === 'copa'
+    const maxRodadas = campInfo?.max_rodadas || 38
 
     if (rodadas && rodadas.length > 0) {
       // Buscar times de todos os participantes
@@ -68,21 +77,47 @@ export default defineEventHandler(async (event) => {
         acessos?.map((a: any) => Array.isArray(a.times) ? a.times[0]?.api_team_id : a.times?.api_team_id).filter(Boolean) || []
       )
 
-      if (userTeamIds.size > 0) {
-        for (const rodada of rodadas) {
-          const { data: partidas } = await supabase
+      for (const rodada of rodadas) {
+        const { data: partidas } = await supabase
+          .from('partidas')
+          .select('id, api_team_home_id, api_team_away_id')
+          .eq('rodada_id', rodada.id)
+
+        if (!partidas || partidas.length === 0) continue
+
+        const isLastOrCopa = isCopa || rodada.numero_rodada === maxRodadas
+
+        if (isLastOrCopa) {
+          await supabase
             .from('partidas')
-            .select('id, api_team_home_id, api_team_away_id')
+            .update({ is_mandatory: true, is_extra: false })
             .eq('rodada_id', rodada.id)
 
-          if (!partidas) continue
-
+          await supabase
+            .from('rodadas')
+            .update({ required_extra_games: 0 })
+            .eq('id', rodada.id)
+        } else if (userTeamIds.size > 0) {
           const mandatoryIds = partidas
             .filter((p: any) => userTeamIds.has(p.api_team_home_id) || userTeamIds.has(p.api_team_away_id))
             .map((p: any) => p.id)
 
           if (mandatoryIds.length > 0) {
-            await supabase.from('partidas').update({ is_mandatory: true }).in('id', mandatoryIds)
+            await supabase
+              .from('partidas')
+              .update({ is_mandatory: true, is_extra: false })
+              .in('id', mandatoryIds)
+          }
+
+          if (rodada.status === 'aguardando_escolha') {
+            const confrontations = partidas.filter(
+              (p: any) => userTeamIds.has(p.api_team_home_id) && userTeamIds.has(p.api_team_away_id)
+            ).length
+
+            await supabase
+              .from('rodadas')
+              .update({ required_extra_games: 1 + confrontations })
+              .eq('id', rodada.id)
           }
         }
       }

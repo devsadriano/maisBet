@@ -138,6 +138,14 @@
           <button v-if="camp.status !== 'ativo' && camp.status !== 'finalizado'" @click="deletarBolao(camp.id)" class="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-xl transition-colors border border-red-500/20" title="Excluir Definitivamente">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
           </button>
+
+          <button
+            v-if="(camp.status === 'rascunho' || camp.status === 'ativo') && campeonatos.length > 1"
+            @click="openImportParticipantsModal(camp)"
+            class="w-full py-2 px-3 bg-white/5 hover:bg-white/10 text-gray-300 border border-white/10 hover:border-white/20 rounded-xl font-bold uppercase tracking-wider text-[10px] transition-colors active:scale-95"
+          >
+            👥 Importar Participantes
+          </button>
         </div>
       </div>
       
@@ -155,6 +163,56 @@
         :sistemas="sistemas" 
       />
     </div>
+
+    <!-- Modal Importar Participantes -->
+    <div v-if="importTargetCamp" class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" @click.self="closeImportModal">
+      <div class="bg-[#111111] border border-white/10 rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-xl font-bebas tracking-wider text-white">👥 Importar Participantes</h3>
+            <p class="text-xs text-gray-400 mt-0.5">
+              Destino: <strong class="text-white">{{ importTargetCamp.nome }} ({{ importTargetCamp.season }})</strong>
+            </p>
+          </div>
+          <button @click="closeImportModal" class="text-gray-400 hover:text-white text-xl leading-none">✕</button>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block text-[10px] font-black uppercase tracking-widest text-gray-400">Copiar participantes do bolão:</label>
+          <select
+            v-model="importSourceCampId"
+            class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-brand-500"
+          >
+            <option value="" disabled class="bg-gray-900">Selecione o campeonato de origem...</option>
+            <option
+              v-for="src in campeonatos.filter(c => c.id !== importTargetCamp.id)"
+              :key="src.id"
+              :value="src.id"
+              class="bg-gray-900"
+            >
+              {{ src.nome }} ({{ src.season }}){{ src.apelido_grupo ? ` — ${src.apelido_grupo}` : '' }} [{{ src.status }}]
+            </option>
+          </select>
+          <p class="text-[11px] text-gray-500 leading-relaxed">
+            Copia apenas os e-mails autorizados (sem time selecionado). Cada jogador escolherá seu novo time do coração ao entrar neste bolão.
+          </p>
+        </div>
+
+        <div class="flex gap-3 pt-2">
+          <button @click="closeImportModal" class="flex-1 px-4 py-2.5 border border-white/10 text-gray-300 rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-white/5 transition">
+            Cancelar
+          </button>
+          <button
+            @click="confirmImportParticipants"
+            :disabled="!importSourceCampId || importingParticipants"
+            class="flex-1 px-4 py-2.5 bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition disabled:opacity-50"
+          >
+            {{ importingParticipants ? 'Importando...' : 'Importar Turma' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <BaseToast ref="toastRef" />
   </div>
 </template>
@@ -176,6 +234,9 @@ const loading = ref(true)
 const isStarting = ref<string | null>(null)
 const updatingStatusId = ref<string | null>(null)
 const showModal = ref(false)
+const importTargetCamp = ref<any | null>(null)
+const importSourceCampId = ref('')
+const importingParticipants = ref(false)
 const toast = useToast()
 
 const fetchDados = async () => {
@@ -308,8 +369,43 @@ const deletarBolao = async (id: string) => {
 }
 
 
+const openImportParticipantsModal = (camp: any) => {
+  importTargetCamp.value = camp
+  const firstOther = campeonatos.value.find(c => c.id !== camp.id)
+  importSourceCampId.value = firstOther?.id || ''
+}
+
+const closeImportModal = () => {
+  importTargetCamp.value = null
+  importSourceCampId.value = ''
+}
+
+const confirmImportParticipants = async () => {
+  if (!importTargetCamp.value || !importSourceCampId.value) return
+  importingParticipants.value = true
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session) throw new Error('Sessão expirada. Faça login novamente.')
+
+    const res: any = await $fetch(`/api/admin/championships/${importTargetCamp.value.id}/import-participants`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${session.access_token}`
+      },
+      body: { source_campeonato_id: importSourceCampId.value }
+    })
+
+    toast.success(`👥 ${res.importedCount} participante(s) importado(s)! (${res.alreadyExistingCount} já estavam vinculados)`)
+    closeImportModal()
+  } catch (err: any) {
+    toast.error('Erro ao importar participantes: ' + (err?.data?.message || err?.message || err))
+  } finally {
+    importingParticipants.value = false
+  }
+}
+
 const iniciarBolao = async (id: string) => {
-  if (!confirm('Iniciar Bolão e importar rodadas da API? Isso pode demorar 1-2 minutos devido ao Limite de Taxas.')) return
+  if (!confirm('Iniciar Bolão e importar rodadas da API? Isso pode demorar dependendo de quantas rodadas já começaram.')) return
   
   isStarting.value = id
   try {
@@ -327,10 +423,9 @@ const iniciarBolao = async (id: string) => {
     
     const result = await response.json()
     
-    if (response.ok && result.success && result.totalRoundsImported > 0) {
-       await supabase.from('campeonatos').update({ status: 'ativo' }).eq('id', id)
-       toast.success(`Importadas ${result.totalRoundsImported} rodadas com sucesso!`)
-       fetchDados()
+    if (response.ok && result.success) {
+       toast.success(result.message || `Importadas ${result.totalRoundsImported} rodadas com sucesso!`)
+       await Promise.all([fetchDados(), refreshGlobalCampeonatos(true)])
     } else if (response.ok && result.totalRoundsImported === 0) {
        toast.error(`Nenhuma rodada foi importada. ${result.totalErrors || 0} erros. Verifique o terminal do servidor.`)
     } else {

@@ -26,7 +26,7 @@
           >
             <option value="" disabled class="bg-gray-900">Selecione um campeonato...</option>
             <option v-for="camp in campeonatos" :key="camp.id" :value="camp.id" class="bg-gray-900">
-              {{ camp.nome }}{{ camp.apelido_grupo ? ` — ${camp.apelido_grupo}` : '' }}
+              {{ camp.nome }}{{ camp.season ? ` (${camp.season})` : '' }}{{ camp.apelido_grupo ? ` — ${camp.apelido_grupo}` : '' }}
             </option>
           </select>
         </div>
@@ -230,7 +230,7 @@ const statusLabel = (status: string) => {
 const fetchCampeonatos = async () => {
   const { data } = await supabase
     .from('campeonatos')
-    .select('id, nome, apelido_grupo, max_rodadas, status')
+    .select('id, nome, season, apelido_grupo, max_rodadas, status')
     .order('created_at', { ascending: false })
   campeonatos.value = data || []
 }

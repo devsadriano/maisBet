@@ -160,6 +160,7 @@
                         </td>
                         <td class="px-2 py-3 sm:py-4 rounded-r-xl">
                           <div class="flex items-center justify-center gap-0.5 sm:gap-1">
+                            <span v-if="parseForm(row.form).length === 0" class="text-[10px] text-gray-500">—</span>
                             <div 
                               v-for="(status, sidx) in parseForm(row.form)" 
                               :key="sidx"
@@ -388,6 +389,7 @@ async function fetchStandings(force = false) {
   try {
     const queryParams: Record<string, string> = { 
       api_competition_code: code,
+      campeonato_id: campeonatoAtivo.value.id,
       refresh: 'true',
       t: String(Date.now())
     }
@@ -564,13 +566,7 @@ function formatMatchDate(isoString: string, status: string) {
 
 function parseForm(formStr?: string) {
   if (!formStr || typeof formStr !== 'string' || !formStr.trim()) {
-    return [
-      { label: 'V', color: 'bg-emerald-500 shadow-lg shadow-emerald-500/20' },
-      { label: 'E', color: 'bg-gray-500' },
-      { label: 'V', color: 'bg-emerald-500 shadow-lg shadow-emerald-500/20' },
-      { label: 'E', color: 'bg-gray-500' },
-      { label: 'V', color: 'bg-emerald-500 shadow-lg shadow-emerald-500/20' }
-    ]
+    return []
   }
   return formStr.split(',').map(s => {
     const trimmed = s ? s.trim().toUpperCase() : ''

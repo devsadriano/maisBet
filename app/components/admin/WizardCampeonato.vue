@@ -143,7 +143,7 @@
                     </div>
                     <div>
                       <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Temporada (Ano)</label>
-                      <input v-model="form.season" type="number" required readonly class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none text-sm font-mono opacity-80 cursor-not-allowed" tabindex="-1">
+                      <input v-model.number="form.season" type="number" min="2020" max="2100" required class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none focus:border-emerald-500 transition-colors text-sm font-mono">
                     </div>
                  </div>
               </div>

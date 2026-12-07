@@ -223,7 +223,7 @@ async function processRoundCravadaAlerts(
       const res = await sendPushToUsers(supabase, cravadores, 'results_alerts', {
         title: '🎯 NA MOSCA! Placar Exato!',
         message: `Você cravou ${match.time_casa} ${match.gols_casa}x${match.gols_fora} ${match.time_fora} na ${round.numero_rodada}ª Rodada (${campLabel}) e somou +${earnedPoints} pontos!`,
-        url: '/ranking?tab=rodada',
+        url: `/ranking?tab=rodada&camp=${camp.id}`,
         tag: `cravada-${match.id}`,
       })
       sent += res.sent
@@ -282,7 +282,7 @@ export async function sendChampionshipFinishedNotifications(
       return {
         title: `🏆 CAMPEÃO! Você venceu o ${campLabel}!`,
         message: `Parabéns, ${firstName}! Você terminou em 1º lugar com ${st.totalPontos} pts (${st.totalCravados} cravada${st.totalCravados === 1 ? '' : 's'}) e levantou a taça!`,
-        url: '/',
+        url: `/?camp=${camp.id}`,
         tag: `championship-finished-${camp.id}`,
       }
     }
@@ -291,7 +291,7 @@ export async function sendChampionshipFinishedNotifications(
       return {
         title: `🥈 VICE-CAMPEÃO no ${campLabel}!`,
         message: `Mandou bem, ${firstName}! Você fechou em 2º lugar com ${st.totalPontos} pts. O campeão foi ${champion.nome} (${champion.totalPontos} pts).`,
-        url: '/',
+        url: `/?camp=${camp.id}`,
         tag: `championship-finished-${camp.id}`,
       }
     }
@@ -300,7 +300,7 @@ export async function sendChampionshipFinishedNotifications(
       return {
         title: `🥉 PÓDIO! 3º lugar no ${campLabel}!`,
         message: `Parabéns, ${firstName}! Você garantiu o 3º lugar com ${st.totalPontos} pts. O campeão foi ${champion.nome} (${champion.totalPontos} pts).`,
-        url: '/',
+        url: `/?camp=${camp.id}`,
         tag: `championship-finished-${camp.id}`,
       }
     }
@@ -309,7 +309,7 @@ export async function sendChampionshipFinishedNotifications(
       return {
         title: `🔥 Mestre da Brasa no ${campLabel}!`,
         message: `Separe o carvão, ${firstName}! Você fechou em ${st.position}º lugar (${st.totalPontos} pts) e foi escalado pra churrasqueira. Campeão: ${champion.nome}.`,
-        url: '/',
+        url: `/?camp=${camp.id}`,
         tag: `championship-finished-${camp.id}`,
       }
     }
@@ -318,7 +318,7 @@ export async function sendChampionshipFinishedNotifications(
       return {
         title: `🧯 Auxiliar de Churrasco no ${campLabel}!`,
         message: `Por pouco, ${firstName}! Você fechou em ${st.position}º lugar (${st.totalPontos} pts) — escalado como auxiliar da brasa. Campeão: ${champion.nome}.`,
-        url: '/',
+        url: `/?camp=${camp.id}`,
         tag: `championship-finished-${camp.id}`,
       }
     }
@@ -703,7 +703,7 @@ export async function processRoundPushCycles(
           const res = await sendPushToUser(supabase, round.organizer_id, 'organizer_alerts', {
             title: '👑 Você é o Organizador da Rodada!',
             message: `Fala, ${orgFirstName}! Escolha o(s) ${round.required_extra_games} jogo(s) extra(s) da ${round.numero_rodada}ª Rodada do bolão ${campLabel} até ${orgDeadlineStr}.`,
-            url: '/palpites',
+            url: `/palpites?camp=${camp.id}`,
             tag: `org-init-${round.id}`,
           })
           summary.notificationsSent += res.sent
@@ -719,7 +719,7 @@ export async function processRoundPushCycles(
           const res = await sendPushToUser(supabase, round.organizer_id, 'organizer_alerts', {
             title: '🚨 ÚLTIMA CHAMADA, Organizador (1h)!',
             message: `Falta só 1 hora! Escolha agora os jogos extras da ${round.numero_rodada}ª Rodada (${campLabel}) ou o sistema fará o sorteio automático!`,
-            url: '/palpites',
+            url: `/palpites?camp=${camp.id}`,
             tag: `org-1h-${round.id}`,
           })
           summary.notificationsSent += res.sent
@@ -732,7 +732,7 @@ export async function processRoundPushCycles(
           const res = await sendPushToUser(supabase, round.organizer_id, 'organizer_alerts', {
             title: '⚠️ Atenção, Organizador: faltam 6h!',
             message: `O prazo está correndo! Defina os jogos extras da ${round.numero_rodada}ª Rodada (${campLabel}) antes que o tempo acabe.`,
-            url: '/palpites',
+            url: `/palpites?camp=${camp.id}`,
             tag: `org-6h-${round.id}`,
           })
           summary.notificationsSent += res.sent
@@ -744,7 +744,7 @@ export async function processRoundPushCycles(
           const res = await sendPushToUser(supabase, round.organizer_id, 'organizer_alerts', {
             title: '⏳ Organizador: faltam 12 horas!',
             message: `A galera do bolão ${campLabel} está esperando! Escolha o(s) jogo(s) extra(s) da ${round.numero_rodada}ª Rodada para liberar os palpites.`,
-            url: '/palpites',
+            url: `/palpites?camp=${camp.id}`,
             tag: `org-12h-${round.id}`,
           })
           summary.notificationsSent += res.sent
@@ -762,7 +762,7 @@ export async function processRoundPushCycles(
           const res = await sendPushToUsers(supabase, participantIds, 'round_alerts', {
             title: `⚽ ${round.numero_rodada}ª Rodada Aberta para Palpites!`,
             message: `Os jogos da ${round.numero_rodada}ª Rodada no bolão ${campLabel} já foram definidos! Mercado aberto até ${betDeadlineStr}. Faça seus palpites!`,
-            url: '/palpites',
+            url: `/palpites?camp=${camp.id}`,
             tag: `round-open-${round.id}`,
           })
           summary.notificationsSent += res.sent
@@ -776,7 +776,7 @@ export async function processRoundPushCycles(
           const res = await sendPushToUsers(supabase, participantIds, 'round_alerts', {
             title: `⚠️ Mudança no Calendário da ${round.numero_rodada}ª Rodada!`,
             message: `A CBF alterou o horário dos jogos! O novo prazo de fechamento do bolão ${campLabel} agora é ${betDeadlineStr}.`,
-            url: '/palpites',
+            url: `/palpites?camp=${camp.id}`,
             tag: `cal-change-${round.id}`,
           })
           summary.notificationsSent += res.sent
@@ -818,7 +818,7 @@ export async function processRoundPushCycles(
                   return {
                     title: '🚨 ÚLTIMA HORA! Mercado fecha em 1h!',
                     message: `Corra! O mercado da ${round.numero_rodada}ª Rodada (${campLabel}) fecha em 1h e faltam ${missing} jogo(s). Salve agora para não zerar!`,
-                    url: '/palpites',
+                    url: `/palpites?camp=${camp.id}`,
                     tag: `bet-1h-${round.id}`,
                   }
                 }
@@ -826,14 +826,14 @@ export async function processRoundPushCycles(
                   return {
                     title: '⚠️ Faltam 6h e você tem palpite pendente!',
                     message: `O fechamento da ${round.numero_rodada}ª Rodada (${campLabel}) está chegando! Faltam ${missing} jogo(s) para você completar seus palpites.`,
-                    url: '/palpites',
+                    url: `/palpites?camp=${camp.id}`,
                     tag: `bet-6h-${round.id}`,
                   }
                 }
                 return {
                   title: '⏳ Faltam 12h para fechar os palpites!',
                   message: `Você ainda tem ${missing} jogo(s) sem palpite na ${round.numero_rodada}ª Rodada do bolão ${campLabel}. Não deixe para a última hora!`,
-                  url: '/palpites',
+                  url: `/palpites?camp=${camp.id}`,
                   tag: `bet-12h-${round.id}`,
                 }
               })
@@ -861,7 +861,7 @@ export async function processRoundPushCycles(
         const res = await sendPushToUsers(supabase, participantIds, 'round_alerts', {
           title: '🔓 Mercado Fechado! Palpites Revelados',
           message: `O sigilo caiu! Toque para espiar os palpites dos seus rivais na ${round.numero_rodada}ª Rodada do bolão ${campLabel}.`,
-          url: '/ranking?tab=rodada',
+          url: `/ranking?tab=rodada&camp=${camp.id}`,
           tag: `market-closed-${round.id}`,
         })
         summary.notificationsSent += res.sent
@@ -888,7 +888,7 @@ export async function processRoundPushCycles(
           return {
             title: `🏆 Fim da ${round.numero_rodada}ª Rodada no ${campLabel}!`,
             message: `Você fez ${st.roundPontos} pts na rodada (com ${st.roundCravados} cravada${st.roundCravados === 1 ? '' : 's'}) e agora está em ${st.position}º lugar no Ranking Geral (${st.totalPontos} pts)!`,
-            url: '/ranking',
+            url: `/ranking?camp=${camp.id}`,
             tag: `round-finished-${round.id}`,
           }
         })

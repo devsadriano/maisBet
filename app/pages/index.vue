@@ -66,11 +66,33 @@
               <span class="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-white/40 shrink-0">Visualizar Bolão:</span>
               <BaseSelect
                 v-model="selectedCampId"
-                :options="activeUserCamps.map(c => ({ value: c.id, label: c.nome + (c.apelido_grupo ? ` (${c.apelido_grupo})` : '') + (c.status === 'finalizado' ? ' 🏁 Encerrado' : '') }))"
+                :options="activeUserCamps.map(c => ({ value: c.id, label: c.nome + (c.season ? ` (${c.season})` : '') + (c.apelido_grupo ? ` — ${c.apelido_grupo}` : '') + (c.status === 'finalizado' ? ' 🏁 Encerrado' : '') }))"
                 @change="selecionarCampeonato"
                 variant="brand"
               />
             </div>
+          </div>
+
+          <!-- Banner de Nova Temporada Ativa (quando usuário está visualizando temporada finalizada) -->
+          <div
+            v-if="isFinalizado && activeAvailableCamp"
+            class="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in"
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="text-xl shrink-0">🆕</span>
+              <div class="min-w-0">
+                <span class="text-[10px] font-black uppercase tracking-widest text-emerald-400 block">Nova Temporada em Andamento</span>
+                <p class="text-xs sm:text-sm font-bold text-white truncate">
+                  {{ activeAvailableCamp.nome }}{{ activeAvailableCamp.season ? ` (${activeAvailableCamp.season})` : '' }}{{ activeAvailableCamp.apelido_grupo ? ` · 📎 ${activeAvailableCamp.apelido_grupo}` : '' }}
+                </p>
+              </div>
+            </div>
+            <button
+              @click="selecionarCampeonato(activeAvailableCamp.id)"
+              class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[10px] uppercase tracking-widest transition-all shrink-0 cursor-pointer"
+            >
+              Ir para o Bolão Ativo →
+            </button>
           </div>
 
           <!-- Estatísticas se houver campeonato selecionado -->
@@ -1139,6 +1161,7 @@ const userPointsGapToChampion = computed(() => {
 
 const activeLobbyCamps = computed(() => campeonatos.value.filter(c => c.status === 'ativo'))
 const finishedLobbyCamps = computed(() => campeonatos.value.filter(c => c.status === 'finalizado'))
+const activeAvailableCamp = computed(() => activeUserCamps.value.find(c => c.status === 'ativo') || null)
 
 // Status auxiliares de rodada
 const isAguardandoEscolha = computed(() => {

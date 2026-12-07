@@ -36,6 +36,7 @@ export default defineEventHandler(async (event) => {
 
     const api_competition_code = campeonatoData.api_competition_code
     const max_rodadas = campeonatoData.max_rodadas || 38
+    const isCopa = campeonatoData.formato === 'copa'
 
     // 1. Buscar partidas na API
     const seasonParam = campeonatoData.season ? `&season=${campeonatoData.season}` : ''
@@ -69,8 +70,8 @@ export default defineEventHandler(async (event) => {
     let mandatoryMatchesCount = 0
     const matchesProcessed = matches.map((m: any) => {
       let is_mandatory = false
-      if (matchday === max_rodadas) {
-        is_mandatory = true // Última Rodada: Tudo é obrigatório
+      if (isCopa || matchday === max_rodadas) {
+        is_mandatory = true // Copa ou Última Rodada: Tudo é obrigatório
       } else if (userTeamIds.has(m.homeTeam.id) || userTeamIds.has(m.awayTeam.id)) {
         is_mandatory = true // Time de algum participante
       }
@@ -87,7 +88,7 @@ export default defineEventHandler(async (event) => {
         confrontations++
       }
     })
-    const requiredExtras = matchday === max_rodadas 
+    const requiredExtras = (isCopa || matchday === max_rodadas)
       ? 0 
       : 1 + confrontations
 
@@ -136,7 +137,7 @@ export default defineEventHandler(async (event) => {
         .insert({
           numero_rodada: matchday,
           campeonato_id: campeonato_id,
-          status: matchday === max_rodadas ? 'aberta' : 'aguardando_escolha',
+          status: (isCopa || matchday === max_rodadas) ? 'aberta' : 'aguardando_escolha',
           organizer_id: organizerId || null,
           organizer_deadline: organizerDeadline,
           betting_deadline: bettingDeadline,

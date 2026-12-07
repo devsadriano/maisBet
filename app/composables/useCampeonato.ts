@@ -137,12 +137,25 @@ export const useCampeonato = () => {
         }) as any[];
         
         let savedId: string | null = null
+        let sessionChosenId: string | null = null
         if (process.client) {
             savedId = localStorage.getItem('bolao_ativo_id')
+            sessionChosenId = sessionStorage.getItem('bolao_escolhido_sessao')
         }
         
         if (campeonatos.value.length > 0) {
           let target = savedId ? campeonatos.value.find(c => c.id === savedId) : null
+
+          // Se o último bolão salvo no localStorage já finalizou (ex: 2026), mas há um novo ativo em 2027
+          // e o usuário não escolheu explicitamente ver o finalizado nesta sessão, promove para o ativo.
+          if (target && target.status === 'finalizado' && target.id !== sessionChosenId) {
+            const activeReplacement = isAdmin.value
+              ? campeonatos.value.find(c => c.status === 'ativo')
+              : campeonatos.value.find(c => c.status === 'ativo' && (c as any).user_acesso)
+            if (activeReplacement) {
+              target = activeReplacement
+            }
+          }
           
           // CRITICAL FIX: Removida a guarda process.client — o SSR também precisa selecionar
           // um campeonato padrão para que campeonatoAtivo seja não-nulo no payload de hidratação.
@@ -201,6 +214,7 @@ export const useCampeonato = () => {
       currentAcesso.value = target.user_acesso || null
       if (process.client) {
          localStorage.setItem('bolao_ativo_id', id)
+         sessionStorage.setItem('bolao_escolhido_sessao', id)
       }
     }
   }
@@ -225,7 +239,17 @@ export const useCampeonato = () => {
         await waitForProfile()
 
         const savedId = localStorage.getItem('bolao_ativo_id')
+        const sessionChosenId = sessionStorage.getItem('bolao_escolhido_sessao')
         let target = savedId ? newCamps.find(c => c.id === savedId) : null
+
+        if (target && target.status === 'finalizado' && target.id !== sessionChosenId) {
+          const activeReplacement = isAdmin.value
+            ? newCamps.find(c => c.status === 'ativo')
+            : newCamps.find(c => c.status === 'ativo' && (c as any).user_acesso)
+          if (activeReplacement) {
+            target = activeReplacement
+          }
+        }
         
         // Se não encontrou pelo ID salvo, prioriza ativo com acesso > finalizado com acesso > ativo > primeiro da lista
         if (!target) {

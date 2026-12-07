@@ -5,13 +5,22 @@ export default defineEventHandler(async (event) => {
   await requireAdmin(event)
   const supabase = await serverSupabaseServiceRole<any>(event)
 
+  const body = await readBody(event).catch(() => ({}))
+  const campeonato_id = typeof body?.campeonato_id === 'string' && body.campeonato_id ? body.campeonato_id : null
+
   try {
     // 1. Fetch active rounds (status 'aberta' or 'aguardando_escolha' or 'fechada')
-    const { data: rounds, error: roundsErr } = await supabase
+    let roundsQuery = supabase
       .from('rodadas')
-      .select('id, numero_rodada, status, campeonato_id, betting_deadline, campeonato:campeonatos!campeonato_id(fuso_horario)')
+      .select('id, numero_rodada, status, campeonato_id, betting_deadline, campeonato:campeonatos!campeonato_id(fuso_horario, formato)')
       .in('status', ['aberta', 'aguardando_escolha', 'fechada'])
       .order('numero_rodada', { ascending: false })
+
+    if (campeonato_id) {
+      roundsQuery = roundsQuery.eq('campeonato_id', campeonato_id)
+    }
+
+    const { data: rounds, error: roundsErr } = await roundsQuery
 
     if (roundsErr || !rounds || rounds.length === 0) {
       return { success: true, message: 'Nenhuma rodada ativa encontrada para ajustar.', updated: 0 }
@@ -21,6 +30,7 @@ export default defineEventHandler(async (event) => {
 
     for (const r of rounds) {
       const fusoHorario = (r.campeonato as any)?.fuso_horario || 'America/Sao_Paulo'
+      const formato = (r.campeonato as any)?.formato || 'liga'
 
       // 2. Fetch matches for this round sorted by data_partida
       const { data: matches } = await supabase
@@ -44,13 +54,16 @@ export default defineEventHandler(async (event) => {
 
       // Earliest scheduled match date
       const earliestMatch = validDates[0]
-      // 1 hour before first scheduled match
-      const newBettingDeadline = new Date(earliestMatch.getTime() - 1 * 3600000).toISOString()
-      const newOrganizerDeadline = new Date(earliestMatch.getTime() - 1 * 3600000).toISOString()
+      const isCopaMataMata = formato === 'copa' && r.numero_rodada > 3
+      const deadlineHours = isCopaMataMata ? 2 : 1
 
-      // If earliest match is in the future relative to current time, set status to 'aberta'
+      const newBettingDeadline = new Date(earliestMatch.getTime() - deadlineHours * 3600000).toISOString()
+      const newOrganizerDeadline = new Date(earliestMatch.getTime() - deadlineHours * 3600000).toISOString()
+
+      // Apenas reabre rodadas 'fechada' se o 1º jogo voltou a ficar no futuro;
+      // nunca pula 'aguardando_escolha' para 'aberta' automaticamente!
       const isFuture = earliestMatch.getTime() > Date.now()
-      const newStatus = isFuture ? 'aberta' : r.status
+      const newStatus = (r.status === 'fechada' && isFuture) ? 'aberta' : r.status
 
       await supabase
         .from('rodadas')

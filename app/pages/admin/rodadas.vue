@@ -953,14 +953,15 @@ async function remindOrganizer(r: any) {
 async function recalculateDeadlines() {
   if (isRecalculating.value) return
   isRecalculating.value = true
-  toastInfo('Recalculando prazos no Fuso de Campo Grande MS...')
+  toastInfo('Recalculando prazos no fuso do bolão...')
   try {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) throw new Error('Não autenticado.')
 
     const res: any = await $fetch('/api/admin/recalculate-deadlines', {
       method: 'POST',
-      headers: { 'Authorization': `Bearer ${session.access_token}` }
+      headers: { 'Authorization': `Bearer ${session.access_token}` },
+      body: selectedChampionshipId.value ? { campeonato_id: selectedChampionshipId.value } : {}
     })
     
     if (res.success) {

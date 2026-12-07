@@ -40,6 +40,8 @@ export const useBets = () => {
             bets.value = {}
             cachedCampId.value = ''
             inProgressClosedRound.value = null
+            lastClosedRound.value = null
+            lastRoundBets.value = {}
             loading.value = false
             return
         }
@@ -49,6 +51,8 @@ export const useBets = () => {
             rodada.value = null
             bets.value = {}
             inProgressClosedRound.value = null
+            lastClosedRound.value = null
+            lastRoundBets.value = {}
             cachedCampId.value = campeonatoAtivo.value.id
         }
 
@@ -137,7 +141,11 @@ export const useBets = () => {
             .limit(1)
             .maybeSingle()
 
-        if (!lr) return
+        if (!lr) {
+            lastClosedRound.value = null
+            lastRoundBets.value = {}
+            return
+        }
 
         const isCopa = isCopaAtivo.value
         const roundData = lr as unknown as RoundWithMatches
@@ -153,7 +161,11 @@ export const useBets = () => {
             .eq('usuario_id', profile.value.id)
             .in('partida_id', validMatches.map((p: Match) => p.id))
 
-        if (!userBets || userBets.length === 0) return
+        if (!userBets || userBets.length === 0) {
+            lastClosedRound.value = null
+            lastRoundBets.value = {}
+            return
+        }
 
         // Apenas partidas que o usuário palpitou
         const bettedIds = new Set(userBets.map((b: any) => b.partida_id))

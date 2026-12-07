@@ -37,7 +37,7 @@
           :options="[
             { value: '', label: 'Todos' },
             { value: '__sistema__', label: '🔑 Apenas Sistema' },
-            ...campeonatos.map(camp => ({ value: camp.id, label: `⚽ ${camp.nome}${camp.apelido_grupo ? ' — ' + camp.apelido_grupo : ''}` }))
+            ...campeonatos.map(camp => ({ value: camp.id, label: `⚽ ${camp.nome}${camp.season ? ` (${camp.season})` : ''}${camp.apelido_grupo ? ' — ' + camp.apelido_grupo : ''}` }))
           ]"
           variant="brand"
         />
@@ -186,7 +186,7 @@
                 />
                 <img v-if="camp.logo_url" :src="camp.logo_url" class="w-5 h-5 object-contain" />
                 <div class="min-w-0 flex-1">
-                  <p class="font-medium text-sm truncate">{{ camp.nome }}</p>
+                  <p class="font-medium text-sm truncate">{{ camp.nome }}{{ camp.season ? ` (${camp.season})` : '' }}</p>
                   <p v-if="camp.apelido_grupo" class="text-[10px] text-amber-400 font-bold truncate">📎 {{ camp.apelido_grupo }}</p>
                 </div>
               </label>
@@ -331,7 +331,7 @@ const loadData = async () => {
 const loadCampeonatos = async () => {
   const { data } = await supabase
     .from('campeonatos')
-    .select('id, nome, logo_url, apelido_grupo')
+    .select('id, nome, season, logo_url, apelido_grupo')
     .eq('status', 'ativo')
     .order('created_at', { ascending: false })
   campeonatos.value = data || []

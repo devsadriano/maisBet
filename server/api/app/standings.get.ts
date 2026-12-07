@@ -14,8 +14,10 @@ export default defineCachedEventHandler(async (event) => {
 
   try {
     const query = getQuery(event)
-    const api_competition_code = query.api_competition_code || 'BSA'
-    const seasonQuery = query.season ? `?season=${query.season}` : ''
+    const api_competition_code = String(query.api_competition_code || 'BSA')
+    const season = query.season ? String(query.season) : ''
+    const campeonato_id = query.campeonato_id ? String(query.campeonato_id) : ''
+    const seasonQuery = season ? `?season=${season}` : ''
 
     const response = await fetch(`https://api.football-data.org/v4/competitions/${api_competition_code}/standings${seasonQuery}`, {
       headers: {
@@ -45,12 +47,38 @@ export default defineCachedEventHandler(async (event) => {
       })
     }
 
-    // Buscar partidas finalizadas para calcular a 'form' (últimas 5 partidas) se a API externa vier nula
-    const { data: finishedMatches } = await supabase
-      .from('partidas')
-      .select('api_team_home_id, api_team_away_id, gols_casa, gols_fora, data_partida')
-      .eq('status', 'finalizado')
-      .order('data_partida', { ascending: false })
+    // Buscar partidas finalizadas DESTE campeonato/temporada para calcular 'form' (últimas 5 partidas) se a API externa vier nula
+    let scopedRoundIds: string[] = []
+    if (campeonato_id) {
+      const { data: rds } = await supabase
+        .from('rodadas')
+        .select('id')
+        .eq('campeonato_id', campeonato_id)
+      scopedRoundIds = (rds || []).map((r: any) => r.id)
+    } else if (season) {
+      const { data: camps } = await supabase
+        .from('campeonatos')
+        .select('id')
+        .eq('api_competition_code', api_competition_code)
+        .eq('season', Number(season))
+      const campIds = (camps || []).map((c: any) => c.id)
+      if (campIds.length > 0) {
+        const { data: rds } = await supabase
+          .from('rodadas')
+          .select('id')
+          .in('campeonato_id', campIds)
+        scopedRoundIds = (rds || []).map((r: any) => r.id)
+      }
+    }
+
+    const { data: finishedMatches } = scopedRoundIds.length > 0
+      ? await supabase
+          .from('partidas')
+          .select('api_team_home_id, api_team_away_id, gols_casa, gols_fora, data_partida')
+          .eq('status', 'finalizado')
+          .in('rodada_id', scopedRoundIds)
+          .order('data_partida', { ascending: false })
+      : { data: [] as any[] }
 
     const teamFormsMap = new Map<number, string[]>()
     if (finishedMatches) {
@@ -80,7 +108,7 @@ export default defineCachedEventHandler(async (event) => {
         group: stdg.group, // Nullable string como "GROUP_A"
         table: stdg.table.map((item: any) => {
           const customName = customNamesMap.get(item.team.id)
-          const computedForm = item.form || teamFormsMap.get(item.team.id)?.join(',') || 'W,D,W,D,W'
+          const computedForm = item.form || teamFormsMap.get(item.team.id)?.join(',') || ''
           return {
             position: item.position,
             team: {
@@ -116,10 +144,11 @@ export default defineCachedEventHandler(async (event) => {
     const query = getQuery(event)
     const code = String(query.api_competition_code || 'BSA')
     const season = String(query.season || '')
+    const campId = String(query.campeonato_id || '')
     // Se forçar atualização via botão ou polling com refresh/force/t, ignora o cache do Nitro
     if (query.refresh === 'true' || query.force === 'true' || query.t) {
-      return `standings-${code}-${season}-${query.t || Date.now()}`
+      return `standings-${code}-${season}-${campId}-${query.t || Date.now()}`
     }
-    return `standings-${code}-${season}`
+    return `standings-${code}-${season}-${campId}`
   }
 })

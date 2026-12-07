@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
   // Obter detalhes do campeonato para construir a request
   const { data: campeonato } = await supabase
     .from('campeonatos')
-    .select('nome, api_competition_code, season, max_rodadas, formato')
+    .select('nome, api_competition_code, season, max_rodadas, formato, status')
     .eq('id', campeonato_id)
     .single()
 
@@ -46,7 +46,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, message: 'Campeonato não encontrado.' })
   }
 
-  const { nome, api_competition_code, season, max_rodadas, formato } = campeonato
+  const { nome, api_competition_code, season, max_rodadas, formato, status: campStatus } = campeonato
 
   // Detecção centralizada de Copa
   const COPA_CODES = ['WC', 'EC', 'CAF', 'AFC', 'CONC', 'OFC', 'CAN', 'CLI', 'CWC']
@@ -57,13 +57,17 @@ export default defineEventHandler(async (event) => {
       COPA_NAME_KEYWORDS.some(k => (nome || '').toLowerCase().includes(k))
     ))
 
-  // Verificar idempotência baseada NESTE campeonato
-  const { count: existingRounds } = await supabase
+  // Verificar rodadas já existentes (permite retomada se ainda estiver em 'rascunho')
+  const { data: existingRoundsData } = await supabase
     .from('rodadas')
-    .select('*', { count: 'exact', head: true })
+    .select('numero_rodada')
     .eq('campeonato_id', campeonato_id)
 
-  if ((existingRounds ?? 0) > 0) {
+  const existingRoundNumbers = new Set<number>(
+    (existingRoundsData || []).map((r: any) => Number(r.numero_rodada))
+  )
+
+  if (existingRoundNumbers.size > 0 && campStatus !== 'rascunho') {
     throw createError({ statusCode: 409, message: 'Este campeonato já foi iniciado! Já existem rodadas nele.' })
   }
 
@@ -81,15 +85,38 @@ export default defineEventHandler(async (event) => {
     }
 
     const competitionData = await competitionRes.json()
-    const currentMatchday: number = competitionData.currentSeason?.currentMatchday || 1
-    console.log(`[start-championship] Rodada atual da API: ${currentMatchday}`)
+    const apiSeasonYear = competitionData.currentSeason?.startDate
+      ? parseInt(String(competitionData.currentSeason.startDate).slice(0, 4))
+      : null
 
-    // 1.5 Auto-sync escudos dos times deste campeonato
+    let currentMatchday: number = competitionData.currentSeason?.currentMatchday || 1
+    if (apiSeasonYear && Number(season) > apiSeasonYear) {
+      // Se o admin cadastrou uma temporada futura (ex: 2027 enquanto API ainda aponta 2026),
+      // evita importar 38 rodadas históricas da temporada anterior.
+      currentMatchday = 1
+    }
+    console.log(`[start-championship] Rodada atual calculada: ${currentMatchday} (apiSeasonYear=${apiSeasonYear}, targetSeason=${season})`)
+
+    const roundsToImport: number[] = []
+    for (let md = 1; md <= currentMatchday; md++) {
+      if (!existingRoundNumbers.has(md)) {
+        roundsToImport.push(md)
+      }
+    }
+
+    // 1.5 Auto-sync escudos dos times desta temporada
     try {
-      const teamsRes = await fetch(
-        `https://api.football-data.org/v4/competitions/${api_competition_code}/teams`,
+      const seasonQuery = season ? `?season=${season}` : ''
+      let teamsRes = await fetch(
+        `https://api.football-data.org/v4/competitions/${api_competition_code}/teams${seasonQuery}`,
         { headers: { 'X-Auth-Token': FOOTBALL_DATA_KEY } }
       )
+      if (!teamsRes.ok && seasonQuery) {
+        teamsRes = await fetch(
+          `https://api.football-data.org/v4/competitions/${api_competition_code}/teams`,
+          { headers: { 'X-Auth-Token': FOOTBALL_DATA_KEY } }
+        )
+      }
       if (teamsRes.ok) {
         const teamsData = await teamsRes.json()
         const teams = teamsData.teams || []
@@ -112,8 +139,10 @@ export default defineEventHandler(async (event) => {
         }
         console.log(`[start-championship] Synced ${teams.length} team crests for ${api_competition_code}`)
       }
-      // Rate limit buffer after teams fetch
-      await new Promise(resolve => setTimeout(resolve, 6500))
+      // Só aguarda rate limit se ainda houver múltiplas rodadas para buscar em sequência
+      if (roundsToImport.length > 1) {
+        await new Promise(resolve => setTimeout(resolve, 6500))
+      }
     } catch (e) {
       console.warn('[start-championship] Warn: falha ao sincronizar escudos (não-bloqueante):', e)
     }
@@ -131,13 +160,14 @@ export default defineEventHandler(async (event) => {
 
     const results: Array<{ round: number; status: string; matches: number }> = []
 
-    // 3. Loop: importar rodadas de 1 até currentMatchday
-    for (let matchday = 1; matchday <= currentMatchday; matchday++) {
+    // 3. Loop: importar apenas rodadas faltantes de 1 até currentMatchday
+    for (let idx = 0; idx < roundsToImport.length; idx++) {
+      const matchday = roundsToImport[idx]!
       const isCurrentRound = matchday === currentMatchday
       const isPastRound = !isCurrentRound
 
       // Rate limit: delay de 6.5s entre chamadas (exceto a primeira)
-      if (matchday > 1) {
+      if (idx > 0) {
         await new Promise(resolve => setTimeout(resolve, 6500))
       }
 
@@ -340,17 +370,25 @@ export default defineEventHandler(async (event) => {
 
     const successCount = results.filter(r => !r.status.startsWith('erro')).length
     const errorCount = results.filter(r => r.status.startsWith('erro')).length
+    const totalRoundsReady = successCount + existingRoundNumbers.size
 
-    console.log(`[start-championship] Concluído: ${successCount} rodadas importadas, ${errorCount} erros`)
+    if (totalRoundsReady > 0) {
+      await supabase
+        .from('campeonatos')
+        .update({ status: 'ativo', updated_at: new Date().toISOString() })
+        .eq('id', campeonato_id)
+    }
+
+    console.log(`[start-championship] Concluído: ${successCount} rodadas importadas (${existingRoundNumbers.size} já existiam), ${errorCount} erros`)
 
     return {
-      success: successCount > 0,
+      success: totalRoundsReady > 0,
       currentMatchday,
-      totalRoundsImported: successCount,
+      totalRoundsImported: totalRoundsReady,
       totalErrors: errorCount,
       activeRound: currentMatchday,
       details: results,
-      message: successCount > 0
+      message: totalRoundsReady > 0
         ? `Bolão iniciado! ${results.filter(r => r.status === 'finalizada').length} rodadas históricas + Rodada ${currentMatchday} ativa.`
         : `Falha ao importar rodadas. ${errorCount} erros encontrados. Verifique os logs do servidor.`
     }

@@ -229,7 +229,7 @@ COMMENT ON TABLE public.user_notifications IS 'Histórico das últimas notifica�
 -- ============================================================
 CREATE INDEX IF NOT EXISTS idx_solicitacoes_status ON public.solicitacoes USING btree (status);
 CREATE INDEX IF NOT EXISTS idx_solicitacoes_email ON public.solicitacoes USING btree (email);
-CREATE UNIQUE INDEX IF NOT EXISTS campeonatos_nome_apelido_unique ON public.campeonatos USING btree (nome, apelido_grupo);
+CREATE UNIQUE INDEX IF NOT EXISTS campeonatos_nome_apelido_season_unique ON public.campeonatos USING btree (nome, apelido_grupo, season);
 CREATE INDEX IF NOT EXISTS idx_rodadas_status ON public.rodadas USING btree (status);
 CREATE INDEX IF NOT EXISTS idx_rodadas_campeonato ON public.rodadas USING btree (campeonato_id);
 CREATE INDEX IF NOT EXISTS idx_partidas_rodada_id ON public.partidas USING btree (rodada_id);

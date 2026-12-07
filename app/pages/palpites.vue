@@ -399,7 +399,7 @@ const {
 
 const { profile } = useAuth()
 const supabase = useSupabaseClient<any>()
-const { campeonatoAtivo, isCopaAtivo, isFinalizadoAtivo } = useCampeonato()
+const { campeonatoAtivo, isCopaAtivo, isFinalizadoAtivo, fusoHorarioAtivo } = useCampeonato()
 const isCopa = isCopaAtivo
 const isFinalizado = isFinalizadoAtivo
 
@@ -515,9 +515,10 @@ const handleSave = async () => {
 const formatAutoSelectTime = (iso: string) => {
   if (!iso) return '-'
   const date = new Date(iso)
-  const weekday = date.toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', weekday: 'long' })
-  const dayMonth = date.toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', day: '2-digit', month: '2-digit' })
-  const time = date.toLocaleString('pt-BR', { timeZone: 'America/Campo_Grande', hour: '2-digit', minute: '2-digit' })
+  const tz = fusoHorarioAtivo.value || 'America/Sao_Paulo'
+  const weekday = date.toLocaleString('pt-BR', { timeZone: tz, weekday: 'long' })
+  const dayMonth = date.toLocaleString('pt-BR', { timeZone: tz, day: '2-digit', month: '2-digit' })
+  const time = date.toLocaleString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' })
   const capitalizedWeekday = weekday.charAt(0).toUpperCase() + weekday.slice(1)
   return `${capitalizedWeekday}, ${dayMonth} às ${time}`
 }

@@ -55,7 +55,7 @@
             v-model="filterCampeonatoId"
             :options="[
               { value: '', label: 'Todos os campeonatos' },
-              ...campeonatos.map(camp => ({ value: camp.id, label: camp.nome + (camp.apelido_grupo ? ' — ' + camp.apelido_grupo : '') }))
+              ...allCampeonatos.map(camp => ({ value: camp.id, label: `${camp.nome} (${camp.season})${camp.apelido_grupo ? ' — ' + camp.apelido_grupo : ''}` }))
             ]"
             variant="brand"
           />
@@ -148,13 +148,13 @@
             Carregando campeonatos...
           </div>
 
-          <div v-else-if="campeonatos.length === 0" class="py-8 text-center text-gray-400 text-sm">
-            Nenhum campeonato ativo encontrado.
+          <div v-else-if="editableCampeonatos.length === 0" class="py-8 text-center text-gray-400 text-sm">
+            Nenhum campeonato ativo ou em rascunho encontrado.
           </div>
 
           <div v-else class="space-y-3 max-h-72 overflow-y-auto pr-1">
             <label
-              v-for="camp in campeonatos"
+              v-for="camp in editableCampeonatos"
               :key="camp.id"
               class="flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors"
               :class="modalSelectedIds.has(camp.id)
@@ -168,8 +168,13 @@
                 @change="toggleCamp(camp.id)"
                 class="accent-brand-500 w-4 h-4 flex-shrink-0"
               />
-              <div class="min-w-0">
-                <p class="font-medium text-sm truncate">{{ camp.nome }}</p>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <p class="font-medium text-sm truncate">{{ camp.nome }} ({{ camp.season }})</p>
+                  <span v-if="camp.status === 'rascunho'" class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
+                    Rascunho
+                  </span>
+                </div>
                 <p v-if="camp.apelido_grupo" class="text-[10px] text-amber-400 font-bold truncate">📎 {{ camp.apelido_grupo }}</p>
                 <p class="text-xs text-gray-500 truncate">{{ camp.api_competition_code || camp.area_name || '—' }}</p>
               </div>
@@ -222,8 +227,12 @@ const accessCountByEmail = reactive<Record<string, number>>({})
 // Map of email -> Set of campeonato IDs
 const accessCampsByEmail = reactive<Record<string, Set<string>>>({})
 
-// All active campeonatos
-const campeonatos = ref<any[]>([])
+// Todos os campeonatos (para filtro) e editáveis (rascunho/ativo para o modal)
+const allCampeonatos = ref<any[]>([])
+const editableCampeonatos = computed(() => {
+  const list = allCampeonatos.value.filter(c => c.status === 'ativo' || c.status === 'rascunho')
+  return [...list].sort((a, b) => (a.status === 'ativo' ? 0 : 1) - (b.status === 'ativo' ? 0 : 1))
+})
 
 // Filter by campeonato
 const filterCampeonatoId = ref<string>('')
@@ -238,6 +247,7 @@ const filteredEmails = computed(() => {
 // Modal state
 const modalEmail = ref<{ id: string; email: string } | null>(null)
 const modalSelectedIds = ref<Set<string>>(new Set())
+const modalInitialEditableIds = ref<Set<string>>(new Set())
 const loadingModal = ref(false)
 const savingModal = ref(false)
 
@@ -278,10 +288,10 @@ const fetchAccessCounts = async (emailList: string[]) => {
 const fetchCampeonatos = async () => {
   const { data } = await supabase
     .from('campeonatos')
-    .select('id, nome, api_competition_code, area_name, apelido_grupo')
-    .eq('status', 'ativo')
+    .select('id, nome, season, status, api_competition_code, area_name, apelido_grupo')
+    .in('status', ['rascunho', 'ativo', 'finalizado'])
     .order('created_at', { ascending: false })
-  campeonatos.value = data || []
+  allCampeonatos.value = data || []
 }
 
 // ─── Add / Remove email ──────────────────────────────────────────────
@@ -338,10 +348,11 @@ const removeEmail = async (id: string, email: string) => {
 const openAccessModal = async (item: any) => {
   modalEmail.value = item
   modalSelectedIds.value = new Set()
+  modalInitialEditableIds.value = new Set()
   loadingModal.value = true
 
   // Load campeonatos if not yet loaded
-  if (campeonatos.value.length === 0) await fetchCampeonatos()
+  if (allCampeonatos.value.length === 0) await fetchCampeonatos()
 
   // Load which campeonatos this email already has access to
   const { data } = await supabase
@@ -350,7 +361,12 @@ const openAccessModal = async (item: any) => {
     .eq('email', item.email)
 
   if (data) {
-    modalSelectedIds.value = new Set(data.map((r: any) => r.campeonato_id))
+    const editableIds = new Set(editableCampeonatos.value.map(c => c.id))
+    const currentEditable = data
+      .map((r: any) => r.campeonato_id)
+      .filter((id: string) => editableIds.has(id))
+    modalSelectedIds.value = new Set(currentEditable)
+    modalInitialEditableIds.value = new Set(currentEditable)
   }
 
   loadingModal.value = false
@@ -359,6 +375,7 @@ const openAccessModal = async (item: any) => {
 const closeModal = () => {
   modalEmail.value = null
   modalSelectedIds.value = new Set()
+  modalInitialEditableIds.value = new Set()
 }
 
 const toggleCamp = (campId: string) => {
@@ -371,16 +388,39 @@ const toggleCamp = (campId: string) => {
 const saveAccesses = async () => {
   if (!modalEmail.value) return
   savingModal.value = true
+  errorMsg.value = ''
 
   const email = modalEmail.value.email
+  const toAdd = [...modalSelectedIds.value].filter(id => !modalInitialEditableIds.value.has(id))
+  const toRemove = [...modalInitialEditableIds.value].filter(id => !modalSelectedIds.value.has(id))
 
-  // Delete all existing accesses for this email, then re-insert selected
-  await supabase.from('campeonato_acessos').delete().eq('email', email)
+  // Diff cirúrgico: remove apenas campeonatos desmarcados e insere apenas os novos,
+  // preservando time_id e acessos de temporadas finalizadas/arquivadas.
+  if (toRemove.length > 0) {
+    const { error: delErr } = await supabase
+      .from('campeonato_acessos')
+      .delete()
+      .eq('email', email)
+      .in('campeonato_id', toRemove)
+    if (delErr) {
+      errorMsg.value = 'Erro ao remover acessos: ' + delErr.message
+      savingModal.value = false
+      return
+    }
+  }
 
-  const toInsert = [...modalSelectedIds.value].map(campeonato_id => ({ email, campeonato_id }))
-
-  if (toInsert.length > 0) {
-    await supabase.from('campeonato_acessos').insert(toInsert)
+  if (toAdd.length > 0) {
+    const { error: insErr } = await supabase
+      .from('campeonato_acessos')
+      .upsert(
+        toAdd.map(campeonato_id => ({ email, campeonato_id })),
+        { onConflict: 'campeonato_id,email', ignoreDuplicates: true }
+      )
+    if (insErr) {
+      errorMsg.value = 'Erro ao adicionar acessos: ' + insErr.message
+      savingModal.value = false
+      return
+    }
   }
 
   // Sincronizar com a Central de Pedidos: aprovar acesso ao sistema se estiver pendente
@@ -391,15 +431,16 @@ const saveAccesses = async () => {
     .eq('tipo', 'acesso_sistema')
     .eq('status', 'pendente')
 
-  // Aprovar pedidos pendentes de acesso aos bolões que acabaram de ser autorizados
-  if (toInsert.length > 0) {
+  // Aprovar pedidos pendentes de acesso aos bolões marcados
+  const approvedCampIds = [...modalSelectedIds.value]
+  if (approvedCampIds.length > 0) {
     await supabase
       .from('solicitacoes')
       .update({ status: 'aprovada', resolved_at: new Date().toISOString() })
       .eq('email', email)
       .eq('tipo', 'acesso_bolao')
       .eq('status', 'pendente')
-      .in('campeonato_id', [...modalSelectedIds.value])
+      .in('campeonato_id', approvedCampIds)
   }
 
   // Garantir que o usuário seja ativado no sistema, caso exista
@@ -416,12 +457,9 @@ const saveAccesses = async () => {
       .eq('id', usuario.id)
   }
 
-  // Atualiza o contador global de pendências
+  // Atualiza o contador global de pendências e contagens locais preservando acessos históricos
   const { fetchPendingCount } = useSolicitacoes()
-  await fetchPendingCount()
-
-  // Update count badge
-  accessCountByEmail[email] = toInsert.length
+  await Promise.all([fetchPendingCount(), fetchAccessCounts([email])])
 
   savingModal.value = false
   closeModal()

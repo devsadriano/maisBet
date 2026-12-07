@@ -17,14 +17,14 @@
                 <h2 class="text-2xl font-bebas tracking-wider text-white">Tabela - <span class="text-emerald-500">Classificação</span></h2>
                 
                 <!-- Admin Mode: Custom Dropdown -->
-                <div v-if="adminMode && campeonatosAdmin.length > 0" class="mt-1 relative w-full sm:w-64 z-50">
+                <div v-if="adminMode && campeonatosAdmin.length > 0" class="mt-1 relative w-full sm:w-72 z-50">
                   <button 
                     @click="dropdownOpen = !dropdownOpen"
                     class="w-full flex items-center justify-between bg-black/40 border border-white/10 text-white rounded-lg px-3 py-1.5 outline-none hover:border-brand-500/50 hover:bg-white/[0.04] transition-all text-left group"
                   >
                     <span class="truncate pr-2 font-medium text-xs">
-                      {{ campeonatosAdmin.find(c => c.api_competition_code === activeCode)?.nome 
-                         ? `${campeonatosAdmin.find(c => c.api_competition_code === activeCode)?.nome} (${campeonatosAdmin.find(c => c.api_competition_code === activeCode)?.season})` 
+                      {{ selectedAdminCamp
+                         ? `${selectedAdminCamp.nome} (${selectedAdminCamp.season})${selectedAdminCamp.apelido_grupo ? ' — ' + selectedAdminCamp.apelido_grupo : ''}`
                          : 'Selecione...' }}
                     </span>
                     <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 transition-transform group-hover:text-brand-400 shrink-0" :class="dropdownOpen ? 'rotate-180 text-brand-400' : 'text-gray-500'" viewBox="0 0 20 20" fill="currentColor">
@@ -35,12 +35,12 @@
                   <div v-if="dropdownOpen" class="absolute left-0 w-full mt-1 bg-pitch-900 border border-white/10 rounded-xl shadow-2xl overflow-hidden py-2 animate-fade-in-up z-50 max-h-64 overflow-y-auto custom-scrollbar">
                     <button 
                       v-for="c in campeonatosAdmin" :key="c.id"
-                      class="w-full text-left px-3 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between"
-                      :class="c.api_competition_code === activeCode ? 'bg-brand-500/10 text-brand-400 font-bold' : 'text-gray-300'"
-                      @click="handleAdminChampSelect(c.api_competition_code)"
+                      class="w-full text-left px-3 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between gap-2"
+                      :class="c.id === selectedCampId ? 'bg-brand-500/10 text-brand-400 font-bold' : 'text-gray-300'"
+                      @click="handleAdminChampSelect(c)"
                     >
-                      <span class="truncate flex-1">{{ c.nome }}</span>
-                      <span v-if="c.api_competition_code === activeCode" class="text-brand-400 text-[10px] ml-2">✔</span>
+                      <span class="truncate flex-1">{{ c.nome }} ({{ c.season }}){{ c.apelido_grupo ? ` — ${c.apelido_grupo}` : '' }}</span>
+                      <span v-if="c.id === selectedCampId" class="text-brand-400 text-[10px] shrink-0">✔</span>
                     </button>
                   </div>
                 </div>
@@ -120,6 +120,7 @@
                     </td>
                     <td class="px-2 py-3 sm:py-3.5">
                       <div class="flex items-center justify-center gap-0.5 sm:gap-1">
+                        <span v-if="parseForm(row.form).length === 0" class="text-[10px] text-gray-500">—</span>
                         <div 
                           v-for="(status, sidx) in parseForm(row.form)" 
                           :key="sidx"
@@ -151,7 +152,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useCampeonato } from '~/composables/useCampeonato'
 
 const props = defineProps<{
@@ -168,8 +169,10 @@ const season = ref('')
 const loading = ref(true)
 const error = ref(false)
 const activeCode = ref('')
+const selectedCampId = ref('')
 const campeonatosAdmin = ref<any[]>([])
 const dropdownOpen = ref(false)
+const selectedAdminCamp = computed(() => campeonatosAdmin.value.find(c => c.id === selectedCampId.value) || null)
 
 const legends = [
   { label: 'Libertadores', color: 'bg-blue-500' },
@@ -190,28 +193,42 @@ async function fetchStandings() {
   error.value = false
   try {
     let code = props.competitionCode
+    let campSeason: string | undefined
+    let campId: string | undefined
 
-    // Se estiver em modo admin, tentamos primeiro o código selecionado ou o primeiro campeonato da lista
+    // Se estiver em modo admin, seleciona por campeonato ID para diferenciar temporadas (ex: 2026 vs 2027)
     if (props.adminMode) {
       if (campeonatosAdmin.value.length === 0) await fetchAdminChamps()
-      if (!activeCode.value && campeonatosAdmin.value.length > 0) {
-         activeCode.value = campeonatosAdmin.value[0].api_competition_code
+      if (!selectedCampId.value && campeonatosAdmin.value.length > 0) {
+        selectedCampId.value = campeonatosAdmin.value[0].id
       }
-      code = activeCode.value
+      const chosen = selectedAdminCamp.value
+      if (chosen) {
+        code = chosen.api_competition_code
+        campSeason = chosen.season ? String(chosen.season) : undefined
+        campId = chosen.id
+        activeCode.value = code || ''
+      }
     } else {
       const { campeonatoAtivo } = useCampeonato()
       code = code || campeonatoAtivo.value?.api_competition_code || 'BSA'
+      campSeason = campeonatoAtivo.value?.season ? String(campeonatoAtivo.value.season) : undefined
+      campId = campeonatoAtivo.value?.id
       activeCode.value = code
     }
 
     if (!code) throw new Error('No competition code')
 
+    const queryParams: Record<string, string> = {
+      api_competition_code: code,
+      refresh: 'true',
+      t: String(Date.now())
+    }
+    if (campSeason) queryParams.season = campSeason
+    if (campId) queryParams.campeonato_id = campId
+
     const data: any = await $fetch(`/api/app/standings`, {
-      query: {
-        api_competition_code: code,
-        refresh: 'true',
-        t: String(Date.now())
-      }
+      query: queryParams
     })
     groups.value = data.standings || []
     season.value = data.season || ''
@@ -223,8 +240,9 @@ async function fetchStandings() {
   }
 }
 
-function handleAdminChampSelect(code: string) {
-  activeCode.value = code
+function handleAdminChampSelect(camp: any) {
+  selectedCampId.value = camp.id
+  activeCode.value = camp.api_competition_code
   dropdownOpen.value = false
   fetchStandings()
 }
@@ -256,13 +274,7 @@ const getTextColor = (idx: number | string) => {
 
 const parseForm = (formStr?: string) => {
   if (!formStr || typeof formStr !== 'string' || !formStr.trim()) {
-    return [
-      { label: 'V', color: 'bg-emerald-500 shadow-lg shadow-emerald-500/20' },
-      { label: 'E', color: 'bg-gray-500' },
-      { label: 'V', color: 'bg-emerald-500 shadow-lg shadow-emerald-500/20' },
-      { label: 'E', color: 'bg-gray-500' },
-      { label: 'V', color: 'bg-emerald-500 shadow-lg shadow-emerald-500/20' }
-    ]
+    return []
   }
   return formStr.split(',').map(s => {
     const trimmed = s ? s.trim().toUpperCase() : ''

@@ -34,7 +34,7 @@
               : 'bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-white/20'"
           >
             <img v-if="camp.logo_url" :src="camp.logo_url" class="w-4 h-4 object-contain shrink-0" />
-            <span>{{ camp.nome }}{{ camp.apelido_grupo ? ` — ${camp.apelido_grupo}` : '' }}</span>
+            <span>{{ camp.nome }}{{ camp.season ? ` (${camp.season})` : '' }}{{ camp.apelido_grupo ? ` — ${camp.apelido_grupo}` : '' }}</span>
           </button>
         </div>
       </div>
@@ -634,7 +634,7 @@ const loadCampeonatos = async () => {
   if (!isAdmin.value) return
   const { data } = await supabase
     .from('campeonatos')
-    .select('id, nome, logo_url, apelido_grupo, status, max_rodadas')
+    .select('id, nome, season, logo_url, apelido_grupo, status, max_rodadas')
     .order('created_at', { ascending: false })
   allCampeonatos.value = data || []
 
