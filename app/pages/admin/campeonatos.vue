@@ -33,11 +33,22 @@
             >
               {{ camp.status === 'finalizado' ? '🏆 Finalizado' : camp.status }}
             </span>
-            <span class="text-xs text-gray-500 font-mono">{{ camp.api_competition_code }}</span>
+            <div class="flex items-center gap-2">
+              <button
+                v-if="camp.status === 'rascunho' || camp.status === 'ativo'"
+                @click="openEditModal(camp)"
+                class="px-2.5 py-1 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 hover:border-white/20 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors"
+                title="Editar configurações do campeonato"
+              >
+                ✏️ Editar
+              </button>
+              <span class="text-xs text-gray-500 font-mono">{{ camp.api_competition_code }}</span>
+            </div>
           </div>
           <h2 class="text-2xl font-bebas tracking-wide text-white mb-1">{{ camp.nome }}</h2>
           <p v-if="camp.apelido_grupo" class="text-xs text-amber-400 font-bold mb-1">📎 {{ camp.apelido_grupo }}</p>
           <p class="text-sm text-gray-400 mb-1">Temporada: {{ camp.season }} &bull; Max Rodadas: {{ camp.max_rodadas }}</p>
+          <p class="text-[11px] text-cyan-400/80 mb-1">🕒 {{ formatTimezoneShort(camp.fuso_horario) }}</p>
           <p class="text-xs text-gray-500">
             Criado em: {{ new Date(camp.created_at).toLocaleString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) }}
           </p>
@@ -213,6 +224,150 @@
       </div>
     </div>
 
+    <!-- Modal Editar Campeonato -->
+    <div v-if="editingCamp" class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in" @click.self="closeEditModal">
+      <div class="bg-[#111111] border border-white/10 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="p-6 border-b border-white/5 bg-white/[0.02] flex items-center justify-between shrink-0">
+          <div>
+            <h3 class="text-2xl font-bebas tracking-wider text-white">✏️ Editar Campeonato</h3>
+            <p class="text-xs text-gray-400 mt-0.5">
+              {{ editingCamp.api_competition_code }} &bull; Status: <strong class="text-white uppercase">{{ editingCamp.status }}</strong>
+            </p>
+          </div>
+          <button @click="closeEditModal" class="text-gray-400 hover:text-white text-xl leading-none">✕</button>
+        </div>
+
+        <form @submit.prevent="saveEditModal" class="flex-1 overflow-y-auto p-6 space-y-4">
+          <div>
+            <label class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1.5">Nome do Bolão/Liga</label>
+            <input
+              v-model="editForm.nome"
+              type="text"
+              required
+              class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm font-bold focus:outline-none focus:border-brand-500"
+            />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-black uppercase tracking-widest text-amber-400 mb-1.5">📎 Apelido do Grupo</label>
+            <input
+              v-model="editForm.apelido_grupo"
+              type="text"
+              required
+              class="w-full bg-black/40 border border-amber-500/30 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1.5">
+                Temporada (Ano)
+                <span v-if="editingCamp.status !== 'rascunho'" class="text-[9px] text-gray-500 normal-case ml-1">(bloqueado)</span>
+              </label>
+              <input
+                v-model.number="editForm.season"
+                type="number"
+                min="2020"
+                max="2100"
+                required
+                :disabled="editingCamp.status !== 'rascunho'"
+                class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm font-mono focus:outline-none focus:border-brand-500 disabled:opacity-50 disabled:cursor-not-allowed"
+              />
+            </div>
+
+            <div>
+              <label class="block text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1.5">Rodadas Totais 🔢</label>
+              <input
+                v-model.number="editForm.max_rodadas"
+                type="number"
+                min="1"
+                max="100"
+                required
+                class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm font-mono focus:outline-none focus:border-brand-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-black uppercase tracking-widest text-emerald-500 mb-1.5">
+              Motor de Pontuação
+              <span v-if="editingCamp.status !== 'rascunho'" class="text-[9px] text-gray-500 normal-case ml-1">(bloqueado após iniciar)</span>
+            </label>
+            <BaseSelect
+              v-model="editForm.scoring_system_id"
+              :options="sistemas.map(sys => ({ value: sys.id, label: `${sys.nome} - ${sys.descricao}` }))"
+              :disabled="editingCamp.status !== 'rascunho'"
+              variant="brand"
+            />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-black uppercase tracking-widest text-cyan-400 mb-1.5">🕒 Fuso Horário do Bolão</label>
+            <BaseSelect
+              v-model="editForm.fuso_horario"
+              :options="timezoneOptions"
+              variant="brand"
+            />
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-black uppercase tracking-widest text-amber-500 mb-1.5">Regras de Premiação / Castigo</label>
+            <textarea
+              v-model="editForm.detalhes_premiacao"
+              rows="3"
+              placeholder="Ex: 1º Lugar leva R$200 e o último paga a conta... (Opcional)"
+              class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:border-brand-500"
+            ></textarea>
+          </div>
+
+          <div class="p-3.5 border border-white/5 bg-white/[0.02] rounded-xl space-y-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Início (Opcional)</label>
+                <input
+                  v-model="editForm.start_date"
+                  type="date"
+                  class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-gray-300 text-xs focus:outline-none focus:border-brand-500"
+                />
+              </div>
+              <div>
+                <label class="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Fim (Opcional)</label>
+                <input
+                  v-model="editForm.end_date"
+                  type="date"
+                  class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-gray-300 text-xs focus:outline-none focus:border-brand-500"
+                />
+              </div>
+            </div>
+            <p class="text-[10px] text-gray-500 leading-relaxed">
+              Preenchidas automaticamente pela API ao iniciar o campeonato. Use apenas se quiser ajustar manualmente para relatórios.
+            </p>
+          </div>
+
+          <div v-if="editError" class="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-red-400 text-xs">
+            ⚠️ {{ editError }}
+          </div>
+
+          <div class="flex gap-3 pt-2">
+            <button
+              type="button"
+              @click="closeEditModal"
+              class="flex-1 px-4 py-2.5 border border-white/10 text-gray-300 rounded-xl text-xs font-bold uppercase tracking-wider hover:bg-white/5 transition"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              :disabled="savingEdit"
+              class="flex-1 px-4 py-2.5 bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition disabled:opacity-50"
+            >
+              {{ savingEdit ? 'Salvando...' : 'Salvar Alterações' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <BaseToast ref="toastRef" />
   </div>
 </template>
@@ -220,6 +375,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import BaseToast from '~/components/ui/BaseToast.vue'
+import BaseSelect from '~/components/ui/BaseSelect.vue'
 import WizardCampeonato from '~/components/admin/WizardCampeonato.vue'
 import { useToast } from '~/composables/useToast'
 import { useCampeonato } from '~/composables/useCampeonato'
@@ -237,6 +393,43 @@ const showModal = ref(false)
 const importTargetCamp = ref<any | null>(null)
 const importSourceCampId = ref('')
 const importingParticipants = ref(false)
+const editingCamp = ref<any | null>(null)
+const savingEdit = ref(false)
+const editError = ref('')
+const editForm = ref({
+  id: '',
+  nome: '',
+  apelido_grupo: '',
+  season: new Date().getFullYear(),
+  max_rodadas: 38,
+  scoring_system_id: '',
+  fuso_horario: 'America/Sao_Paulo',
+  detalhes_premiacao: '',
+  start_date: '',
+  end_date: ''
+})
+
+const timezoneOptions = [
+  { value: 'America/Sao_Paulo', label: '🟢 Horário de Brasília (DF, SP, RJ, MG, Sul, NE, GO) [UTC-3]' },
+  { value: 'America/Campo_Grande', label: '🟡 Horário de Campo Grande / Pantanal (MS, MT) [UTC-4]' },
+  { value: 'America/Manaus', label: '🟡 Horário da Amazônia (AM, RO, RR) [UTC-4]' },
+  { value: 'America/Rio_Branco', label: '🔴 Horário do Acre (AC) [UTC-5]' },
+  { value: 'America/Noronha', label: '🔵 Horário de Fernando de Noronha (FN) [UTC-2]' }
+]
+
+const timezoneShortLabels: Record<string, string> = {
+  'America/Sao_Paulo': 'Brasília [UTC-3]',
+  'America/Campo_Grande': 'Campo Grande [UTC-4]',
+  'America/Manaus': 'Manaus [UTC-4]',
+  'America/Rio_Branco': 'Rio Branco [UTC-5]',
+  'America/Noronha': 'Noronha [UTC-2]'
+}
+
+const formatTimezoneShort = (tz?: string) => {
+  const key = tz || 'America/Sao_Paulo'
+  return timezoneShortLabels[key] || key
+}
+
 const toast = useToast()
 
 const fetchDados = async () => {
@@ -401,6 +594,71 @@ const confirmImportParticipants = async () => {
     toast.error('Erro ao importar participantes: ' + (err?.data?.message || err?.message || err))
   } finally {
     importingParticipants.value = false
+  }
+}
+
+const openEditModal = (camp: any) => {
+  editingCamp.value = camp
+  editError.value = ''
+  editForm.value = {
+    id: camp.id,
+    nome: camp.nome || '',
+    apelido_grupo: camp.apelido_grupo || '',
+    season: Number(camp.season) || new Date().getFullYear(),
+    max_rodadas: Number(camp.max_rodadas) || 38,
+    scoring_system_id: camp.scoring_system_id || '',
+    fuso_horario: camp.fuso_horario || 'America/Sao_Paulo',
+    detalhes_premiacao: camp.detalhes_premiacao || '',
+    start_date: camp.start_date ? String(camp.start_date).slice(0, 10) : '',
+    end_date: camp.end_date ? String(camp.end_date).slice(0, 10) : ''
+  }
+}
+
+const closeEditModal = () => {
+  editingCamp.value = null
+  editError.value = ''
+}
+
+const saveEditModal = async () => {
+  if (!editingCamp.value) return
+  savingEdit.value = true
+  editError.value = ''
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session) throw new Error('Sessão expirada. Faça login novamente.')
+
+    const payload: Record<string, any> = {
+      nome: editForm.value.nome.trim(),
+      apelido_grupo: editForm.value.apelido_grupo.trim(),
+      max_rodadas: Number(editForm.value.max_rodadas),
+      fuso_horario: editForm.value.fuso_horario,
+      detalhes_premiacao: editForm.value.detalhes_premiacao.trim() || null,
+      start_date: editForm.value.start_date || null,
+      end_date: editForm.value.end_date || null,
+    }
+
+    if (editingCamp.value.status === 'rascunho') {
+      payload.season = Number(editForm.value.season)
+      payload.scoring_system_id = editForm.value.scoring_system_id
+    }
+
+    await $fetch(`/api/admin/championships/${editForm.value.id}`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${session.access_token}`
+      },
+      body: payload
+    })
+
+    await Promise.all([fetchDados(), refreshGlobalCampeonatos(true)])
+    toast.success('Campeonato atualizado com sucesso!')
+    closeEditModal()
+  } catch (err: any) {
+    const msg = err?.data?.message || err?.message || 'Erro ao atualizar campeonato.'
+    editError.value = msg
+    toast.error(msg)
+  } finally {
+    savingEdit.value = false
   }
 }
 

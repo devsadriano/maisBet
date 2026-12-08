@@ -109,7 +109,7 @@
                <span class="text-2xl shadow-green-glow">✨</span>
                <div>
                  <strong class="block mb-1 text-white">Auto Preenchido com Sucesso!</strong>
-                 Tudo abaixo já foi sugerido pela API. Se quiser customizar o nome, data ou rodadas, sinta-se livre para alterar! 
+                 Tudo abaixo já foi sugerido pela API. Se quiser customizar o nome, temporada ou rodadas, sinta-se livre para alterar! As datas oficiais de início e fim serão preenchidas automaticamente pela API ao iniciar o bolão.
                </div>
             </div>
 
@@ -136,7 +136,7 @@
                      <p class="text-[10px] text-gray-500 mt-1">Obrigatório — identifica o grupo dentro do mesmo campeonato.</p>
                   </div>
                  
-                 <div class="grid grid-cols-2 gap-4">
+                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Abrev. API</label>
                       <input v-model="form.api_competition_code" type="text" required readonly class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none text-sm opacity-80 cursor-not-allowed uppercase" tabindex="-1">
@@ -145,24 +145,15 @@
                       <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Temporada (Ano)</label>
                       <input v-model.number="form.season" type="number" min="2020" max="2100" required class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none focus:border-emerald-500 transition-colors text-sm font-mono">
                     </div>
+                    <div>
+                      <label class="flex justify-between text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Rodadas Totais <span>🔢</span></label>
+                      <input v-model.number="form.max_rodadas" type="number" min="1" max="100" required class="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none focus:border-emerald-500 transition-colors text-sm font-mono">
+                    </div>
                  </div>
+                 <p class="text-[10px] text-gray-500">
+                   As datas oficiais de início e fim serão sincronizadas automaticamente com a API quando você clicar em <strong class="text-gray-400">Importar &amp; Iniciar</strong>.
+                 </p>
               </div>
-            </div>
-
-            <!-- Detalhes de Temporada -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 border border-white/5 bg-white/[0.01] rounded-2xl">
-                <div>
-                   <label class="flex justify-between text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Início <span>🏁</span></label>
-                   <input v-model="form.start_date" type="date" class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-gray-300 focus:outline-none focus:border-emerald-500 text-xs">
-                </div>
-                <div>
-                   <label class="flex justify-between text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Fim <span>🏆</span></label>
-                   <input v-model="form.end_date" type="date" class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-gray-300 focus:outline-none focus:border-emerald-500 text-xs">
-                </div>
-                <div>
-                   <label class="flex justify-between text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5">Rodadas Totais <span>🔢</span></label>
-                   <input v-model="form.max_rodadas" type="number" min="1" required class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm font-mono">
-                </div>
             </div>
 
             <!-- Scoring System -->
@@ -310,8 +301,6 @@ const form = ref({
    logo_url: '',
    area_name: '',
    area_flag: '',
-   start_date: '',
-   end_date: '',
    detalhes_premiacao: '',
    formato: 'liga' as 'liga' | 'copa',
    fuso_horario: 'America/Sao_Paulo'
@@ -344,8 +333,6 @@ const selectLeague = async (leagueParam: any) => {
     try {
         const { league: details }: any = await $fetch(`/api/admin/wizard/league/${leagueParam.code}`)
         
-        if (details.startDate) form.value.start_date = details.startDate
-        if (details.endDate) form.value.end_date = details.endDate
         if (details.suggestedMax) form.value.max_rodadas = details.suggestedMax
         
         if (details.startDate) {
@@ -392,8 +379,8 @@ const finalize = async () => {
             logo_url: form.value.logo_url || null,
             area_name: form.value.area_name || null,
             area_flag: form.value.area_flag || null,
-            start_date: form.value.start_date || null,
-            end_date: form.value.end_date || null,
+            start_date: null,
+            end_date: null,
             detalhes_premiacao: form.value.detalhes_premiacao || null,
             formato: form.value.formato,
             fuso_horario: form.value.fuso_horario || 'America/Sao_Paulo'

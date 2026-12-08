@@ -89,6 +89,19 @@ export default defineEventHandler(async (event) => {
       ? parseInt(String(competitionData.currentSeason.startDate).slice(0, 4))
       : null
 
+    const matchingSeason =
+      (competitionData.seasons || []).find(
+        (s: any) => s.startDate && parseInt(String(s.startDate).slice(0, 4)) === Number(season)
+      ) || (apiSeasonYear === Number(season) ? competitionData.currentSeason : null)
+
+    let resolvedStartDate: string | null = matchingSeason?.startDate
+      ? String(matchingSeason.startDate).slice(0, 10)
+      : null
+    let resolvedEndDate: string | null = matchingSeason?.endDate
+      ? String(matchingSeason.endDate).slice(0, 10)
+      : null
+    let effectiveMaxRodadas: number = Number(max_rodadas) || 38
+
     let currentMatchday: number = competitionData.currentSeason?.currentMatchday || 1
     if (apiSeasonYear && Number(season) > apiSeasonYear) {
       // Se o admin cadastrou uma temporada futura (ex: 2027 enquanto API ainda aponta 2026),
@@ -101,6 +114,49 @@ export default defineEventHandler(async (event) => {
     for (let md = 1; md <= currentMatchday; md++) {
       if (!existingRoundNumbers.has(md)) {
         roundsToImport.push(md)
+      }
+    }
+
+    // 1.4 Para ligas, consultar calendário completo da temporada para validar max_rodadas e datas oficiais (não-bloqueante)
+    if (!isCopa) {
+      try {
+        const allMatchesRes = await fetch(
+          `https://api.football-data.org/v4/competitions/${api_competition_code}/matches?season=${season}`,
+          { headers: { 'X-Auth-Token': FOOTBALL_DATA_KEY } }
+        )
+        if (allMatchesRes.ok) {
+          const allMatchesData = await allMatchesRes.json()
+          const allMatches = allMatchesData.matches || []
+          if (allMatches.length > 0) {
+            const apiMaxMatchday = Math.max(
+              ...allMatches.map((m: any) => Number(m.matchday) || 0)
+            )
+            if (apiMaxMatchday > 0 && apiMaxMatchday !== effectiveMaxRodadas) {
+              console.log(
+                `[start-championship] Ajustando max_rodadas automaticamente pela API: ${effectiveMaxRodadas} -> ${apiMaxMatchday}`
+              )
+              effectiveMaxRodadas = apiMaxMatchday
+            }
+
+            if (!resolvedStartDate || !resolvedEndDate) {
+              const validTimestamps = allMatches
+                .map((m: any) => (m.utcDate ? new Date(m.utcDate).getTime() : NaN))
+                .filter((ts: number) => !Number.isNaN(ts))
+                .sort((a: number, b: number) => a - b)
+
+              if (validTimestamps.length > 0) {
+                if (!resolvedStartDate) {
+                  resolvedStartDate = new Date(validTimestamps[0]!).toISOString().slice(0, 10)
+                }
+                if (!resolvedEndDate) {
+                  resolvedEndDate = new Date(validTimestamps[validTimestamps.length - 1]!).toISOString().slice(0, 10)
+                }
+              }
+            }
+          }
+        }
+      } catch (seasonMetaErr) {
+        console.warn('[start-championship] Warn: falha ao consultar calendário completo da temporada (não-bloqueante):', seasonMetaErr)
       }
     }
 
@@ -195,7 +251,7 @@ export default defineEventHandler(async (event) => {
       let mandatoryCount = 0
       const matchesProcessed = matches.map((m: any) => {
         let is_mandatory = false
-        if (isCopa || matchday === max_rodadas) {
+        if (isCopa || matchday === effectiveMaxRodadas) {
           is_mandatory = true
         } else if (userTeamIds.has(m.homeTeam.id) || userTeamIds.has(m.awayTeam.id)) {
           is_mandatory = true
@@ -211,7 +267,7 @@ export default defineEventHandler(async (event) => {
           confrontations++
         }
       })
-      const requiredExtras = (isCopa || matchday === max_rodadas)
+      const requiredExtras = (isCopa || matchday === effectiveMaxRodadas)
         ? 0
         : 1 + confrontations
 
@@ -297,7 +353,7 @@ export default defineEventHandler(async (event) => {
       let roundStatus: string
       if (isPastRound) {
         roundStatus = 'finalizada'
-      } else if (isCopa || matchday === max_rodadas) {
+      } else if (isCopa || matchday === effectiveMaxRodadas) {
         roundStatus = 'aberta'
       } else {
         roundStatus = 'aguardando_escolha'
@@ -372,14 +428,26 @@ export default defineEventHandler(async (event) => {
     const errorCount = results.filter(r => r.status.startsWith('erro')).length
     const totalRoundsReady = successCount + existingRoundNumbers.size
 
+    const maxRodadasAdjusted = effectiveMaxRodadas !== Number(max_rodadas)
+
     if (totalRoundsReady > 0) {
       await supabase
         .from('campeonatos')
-        .update({ status: 'ativo', updated_at: new Date().toISOString() })
+        .update({
+          status: 'ativo',
+          updated_at: new Date().toISOString(),
+          ...(resolvedStartDate ? { start_date: resolvedStartDate } : {}),
+          ...(resolvedEndDate ? { end_date: resolvedEndDate } : {}),
+          ...(maxRodadasAdjusted ? { max_rodadas: effectiveMaxRodadas } : {})
+        })
         .eq('id', campeonato_id)
     }
 
     console.log(`[start-championship] Concluído: ${successCount} rodadas importadas (${existingRoundNumbers.size} já existiam), ${errorCount} erros`)
+
+    const adjustedSuffix = maxRodadasAdjusted
+      ? ` Total de rodadas ajustado para ${effectiveMaxRodadas} conforme calendário da API.`
+      : ''
 
     return {
       success: totalRoundsReady > 0,
@@ -387,9 +455,12 @@ export default defineEventHandler(async (event) => {
       totalRoundsImported: totalRoundsReady,
       totalErrors: errorCount,
       activeRound: currentMatchday,
+      maxRodadas: effectiveMaxRodadas,
+      startDate: resolvedStartDate,
+      endDate: resolvedEndDate,
       details: results,
       message: totalRoundsReady > 0
-        ? `Bolão iniciado! ${results.filter(r => r.status === 'finalizada').length} rodadas históricas + Rodada ${currentMatchday} ativa.`
+        ? `Bolão iniciado! ${results.filter(r => r.status === 'finalizada').length} rodadas históricas + Rodada ${currentMatchday} ativa.${adjustedSuffix}`
         : `Falha ao importar rodadas. ${errorCount} erros encontrados. Verifique os logs do servidor.`
     }
 
